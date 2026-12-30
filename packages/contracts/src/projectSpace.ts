@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import {
   IsoDateTime,
+  MessageId,
   NonNegativeInt,
   ProjectId,
   ThreadId,
@@ -55,10 +56,31 @@ export const ProjectSpaceTaskStatus = Schema.Literals([
   "In Progress",
   "Needs You",
   "To Verify",
+  "In Review",
   "Done",
   "Cancelled",
 ]);
 export type ProjectSpaceTaskStatus = typeof ProjectSpaceTaskStatus.Type;
+
+/** Evidence never overwrites an owner's notes. The original conversation holds the full output. */
+export const ProjectTaskEvidence = Schema.Struct({
+  text: Schema.String.check(Schema.isMaxLength(PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS)),
+  recordedAt: Timestamp,
+  partial: Schema.Boolean,
+  model: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+});
+export type ProjectTaskEvidence = typeof ProjectTaskEvidence.Type;
+
+/** A reference to a user-initiated send. A restart can inspect it, but never replays it. */
+export const ProjectTaskDispatch = Schema.Struct({
+  kind: Schema.Literals(["delegate", "followup", "review"]),
+  coordinatorThreadId: ThreadId,
+  messageId: MessageId,
+  requestedAt: Timestamp,
+  /** Derived from the coordinator's projected message, independent of an RPC acknowledgement. */
+  delivered: Schema.Boolean,
+});
+export type ProjectTaskDispatch = typeof ProjectTaskDispatch.Type;
 
 /** A record the user keeps. Nothing on the server runs it or changes its status. */
 export const ProjectSpaceTask = Schema.Struct({
@@ -67,6 +89,10 @@ export const ProjectSpaceTask = Schema.Struct({
   description: Schema.String.check(Schema.isMaxLength(PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS)),
   status: ProjectSpaceTaskStatus,
   threadId: Schema.NullOr(ThreadId),
+  reviewThreadId: Schema.optional(ThreadId),
+  evidence: Schema.optional(ProjectTaskEvidence),
+  review: Schema.optional(ProjectTaskEvidence),
+  dispatch: Schema.optional(ProjectTaskDispatch),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -101,6 +127,8 @@ export const ProjectSpace = Schema.Struct({
   /** 0 until the first save. */
   revision: NonNegativeInt,
   updatedAt: Schema.NullOr(IsoDateTime),
+  /** Hidden from launch and selection until the owner restores or replaces it. */
+  archivedCoordinatorThreadId: Schema.optional(ThreadId),
   ...ProjectSpaceContent.fields,
 });
 export type ProjectSpace = typeof ProjectSpace.Type;
@@ -112,6 +140,7 @@ export type ProjectSpaceGetInput = typeof ProjectSpaceGetInput.Type;
 export const ProjectSpaceSaveInput = Schema.Struct({
   projectId: ProjectId,
   expectedRevision: NonNegativeInt,
+  clearArchivedCoordinator: Schema.optional(Schema.Boolean),
   ...ProjectSpaceContent.fields,
 });
 export type ProjectSpaceSaveInput = typeof ProjectSpaceSaveInput.Type;
@@ -140,7 +169,12 @@ export class ProjectSpaceInvalidThreadError extends Schema.TaggedError<ProjectSp
     projectId: ProjectId,
     threadId: ThreadId,
     /** `child-thread`: a subagent or delegated thread cannot be the coordinator or an assistant. */
-    reason: Schema.Literals(["not-in-project", "child-thread", "duplicate-role"]),
+    reason: Schema.Literals([
+      "not-in-project",
+      "child-thread",
+      "duplicate-role",
+      "invalid-reviewer",
+    ]),
   },
 ) {
   override get message(): string {
@@ -149,6 +183,8 @@ export class ProjectSpaceInvalidThreadError extends Schema.TaggedError<ProjectSp
         return `Thread ${this.threadId} is not in this project.`;
       case "child-thread":
         return `Thread ${this.threadId} belongs to another thread, so it cannot have a project role.`;
+      case "invalid-reviewer":
+        return "Choose a separate worker to review this task.";
       case "duplicate-role":
         return `Thread ${this.threadId} cannot be both the coordinator and an assistant.`;
     }

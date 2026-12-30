@@ -155,6 +155,11 @@ try {
         await button("Tasks").click(timeout);
         await button("My tasks").click(timeout);
         await button("Add a task").click(timeout);
+        await page.getByLabel("Task title").fill("Discarded draft", timeout);
+        await button("Cancel").click(timeout);
+        await button("Add a task").click(timeout);
+        if (await page.getByLabel("Task title").inputValue(timeout))
+          throw new Error("Cancelling left a saved task draft");
         await page.getByLabel("Task title").fill("Review launch", timeout);
         await button("Save task").click(timeout);
         const dock = page.getByRole("complementary", { name: "Project tasks" });

@@ -1,0 +1,108 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProjectSpaceTask } from "@t3tools/contracts/projectSpace";
+import { expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { render } from "../../test/render";
+import { beginConversationLaunch } from "./conversationLaunch";
+import { HandoffForm } from "./HandoffForm";
+import { TaskList } from "./TaskList";
+
+const ref = scopeProjectRef(EnvironmentId.make("desk"), ProjectId.make("project"));
+const date = "2026-01-21T07:00:00Z";
+const task = (id: string, title: string, description: string): ProjectSpaceTask => ({
+  id,
+  title,
+  description,
+  createdAt: date,
+  updatedAt: date,
+  status: "To Verify",
+  threadId: null,
+});
+const button = (name: string | RegExp) =>
+  page.getByRole("button", { name, exact: typeof name === "string" });
+
+it("shares only the checked checkpoints and lets the owner redact the handoff", async () => {
+  const sent: string[] = [];
+  let cancelled = false;
+  await using _screen = await render(
+    <HandoffForm
+      environmentId={ref.environmentId}
+      entries={[
+        task("one", "Choose the platform", "Ship on macOS first"),
+        task("two", "Keep private", "Private notes stay here"),
+      ]}
+      busy={false}
+      disabled={false}
+      notice={null}
+      close={() => {
+        cancelled = true;
+      }}
+      send={(text) => sent.push(text)}
+    />,
+    { router: false },
+  );
+  await expect.element(button("Send handoff")).toBeDisabled();
+  await userEvent.click(page.getByRole("checkbox", { name: "Choose the platform" }));
+  const message = page.getByRole("textbox", { name: "Handoff message" });
+  await expect.element(message).toBeVisible();
+  expect(message.element().getAttribute("readonly")).not.toBeNull();
+  const field = message.element();
+  if (!(field instanceof HTMLTextAreaElement)) throw new Error("Missing the handoff text");
+  const value = field.value;
+  expect(value).toContain("Ship on macOS first");
+  expect(value).not.toContain("Private notes");
+  await userEvent.click(button("Edit message"));
+  await userEvent.fill(message, "Owner-approved handoff");
+  await userEvent.click(button("Cancel"));
+  expect(cancelled).toBe(true);
+  expect(sent).toEqual([]);
+  await userEvent.click(button("Send handoff"));
+  expect(sent).toEqual(["Owner-approved handoff"]);
+});
+
+it("keeps decisions visible and completed items closed until explicitly opened", async () => {
+  const opened: string[] = [];
+  await using _screen = await render(
+    <TaskList
+      projectName="Site"
+      tasks={[
+        { ...task("one", "Launch", "Released"), status: "Done" },
+        { ...task("two", "Choose region", "Waiting"), status: "Needs You" },
+      ]}
+      onEdit={(row) => opened.push(row.id)}
+      renderDetails={() => null}
+    />,
+    { router: false },
+  );
+  await expect.element(button(/Choose region/)).toBeVisible();
+  await expect.element(button(/Launch/)).not.toBeInTheDocument();
+  await userEvent.click(button(/^Done/));
+  await userEvent.click(button(/Launch/));
+  expect(opened).toEqual(["one"]);
+});
+
+it("reuses incomplete launches only for the same project, revision, role and selected model", () => {
+  const model = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "sonnet" };
+  const start = () => beginConversationLaunch(ref, 7, "assistant", "Reviewer", model);
+  const a = start();
+  const b = start();
+  expect(b.threadId).toBe(a.threadId);
+  expect(b.commandId).toBe(a.commandId);
+  const c = beginConversationLaunch(ref, 7, "coordinator", "Reviewer", model);
+  expect(c.threadId).not.toBe(a.threadId);
+  const d = beginConversationLaunch(ref, 7, "assistant", "Reviewer", { ...model, model: "other" });
+  expect(d.threadId).not.toBe(a.threadId);
+  a.finish();
+  expect(
+    beginConversationLaunch(ref, 7, "assistant", "Reviewer", { ...model, model: "other" }).threadId,
+  ).toBe(d.threadId);
+  c.finish();
+  d.finish();
+  const done = start();
+  expect(done.threadId).not.toBe(a.threadId);
+  done.finish();
+});

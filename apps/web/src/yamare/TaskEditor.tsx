@@ -1,7 +1,5 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import {
-  taskBrief,
+  checkpoint,
   updateTask,
   type WorkerTask,
 } from "@t3tools/client-runtime/yamare/worker-tasks";
@@ -14,167 +12,172 @@ import {
   ProjectSpaceTaskStatus,
   type ProjectSpace,
   type ProjectSpaceTask,
+  type ProjectTaskEvidence,
 } from "@t3tools/contracts/projectSpace";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon, ArrowUpRightIcon, GitForkIcon } from "lucide-react";
+import { ArrowUpRightIcon, CheckCheckIcon, ClipboardCheckIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
 import { randomUUID } from "~/lib/utils";
-import { useThreadShell } from "~/state/entities";
-import { ModelField, SELECT_STYLE, useModelChoice } from "./ModelField";
+import { SELECT_STYLE } from "./ModelField";
 import { useStatusLabels } from "./TaskList";
 import { useProjectActions } from "./projectSpace";
 import { useWorkspaceAction } from "./useWorkspaceAction";
-import { showWorkspaceDialog } from "./workspace";
+import { TaskHeading } from "./TaskHeading";
+import { HandoffEditor, WorkerEditor } from "./TaskSend";
 
 export type TaskIntent =
   | { kind: "mine"; task?: ProjectSpaceTask; checkpoint?: WorkerTask }
-  | { kind: "workers"; from?: ProjectSpaceTask; followup?: WorkerTask };
+  | {
+      kind: "workers";
+      from?: ProjectSpaceTask;
+      worker?: WorkerTask;
+      review?: boolean;
+      saved?: ProjectSpace;
+    }
+  | { kind: "handoff" };
+
+export interface EditorProps {
+  project: ScopedProjectRef;
+  space: ProjectSpace;
+  close: () => void;
+  open: (id: ThreadId) => void;
+  refresh: () => void;
+}
 
 export function TaskEditor({
+  intent,
+  edit,
+  ...props
+}: EditorProps & {
+  intent: TaskIntent;
+  edit: (intent: TaskIntent) => void;
+}) {
+  if (intent.kind === "handoff") return <HandoffEditor {...props} />;
+  if (intent.kind === "workers") return <WorkerEditor {...props} intent={intent} />;
+  return <PersonalEditor {...props} intent={intent} edit={edit} />;
+}
+
+function Evidence({ evidence, review }: { evidence: ProjectTaskEvidence; review?: boolean }) {
+  const gt = useGT();
+  return (
+    <section className="space-y-1.5 rounded-lg border p-3">
+      <div className="flex items-center gap-1.5 text-xs font-medium">
+        {review ? (
+          <CheckCheckIcon className="size-3.5" />
+        ) : (
+          <ClipboardCheckIcon className="size-3.5" />
+        )}
+        {review ? gt`Independent review` : gt`Worker evidence`}
+      </div>
+      <p className="text-2xs text-muted-foreground break-words">
+        {[evidence.model, new Date(evidence.recordedAt).toLocaleString()]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      <p className="max-h-44 overflow-y-auto text-sm whitespace-pre-wrap select-text wrap-anywhere">
+        {evidence.text}
+      </p>
+      {evidence.partial && (
+        <p className="text-xs text-muted-foreground">
+          <T>Excerpt only. Open the linked thread for the full result.</T>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function PersonalEditor({
   project,
   space,
   intent,
   close,
   open,
-  onDelegate,
-}: {
-  project: ScopedProjectRef;
-  space: ProjectSpace;
-  intent: TaskIntent;
-  close: () => void;
-  open: (id: ThreadId) => void;
-  onDelegate: (from: ProjectSpaceTask) => void;
+  edit,
+  refresh,
+}: EditorProps & {
+  intent: Extract<TaskIntent, { kind: "mine" }>;
+  edit: (intent: TaskIntent) => void;
 }) {
   const gt = useGT();
   const labels = useStatusLabels();
   const actions = useProjectActions(project.environmentId);
   const operation = useWorkspaceAction();
   const [base] = useState(space);
-  const coordinator = base.coordinatorThreadId;
-  const shell = useThreadShell(
-    coordinator ? scopeThreadRef(project.environmentId, coordinator) : null,
-  );
-  const agent = useModelChoice(project, shell?.modelSelection);
-  const mine = intent.kind === "mine";
-  const record = mine ? intent.task : intent.from;
-  const worker = mine ? intent.checkpoint : intent.followup;
-  const linked = record?.threadId ?? worker?.threadId ?? null;
-  const [title, setTitle] = useState(() =>
-    (record?.title ?? worker?.title ?? "").slice(0, maxTitle),
-  );
-  const [description, setDescription] = useState(() =>
-    (
-      record?.description ??
-      (mine && worker ? [worker.description, worker.result].filter(Boolean).join("\n\n") : "")
-    ).slice(0, maxDescription),
-  );
-  const [status, setStatus] = useState<ProjectSpaceTaskStatus>(
-    record?.status ??
-      (worker
-        ? worker.status === "Done"
-          ? "To Verify"
-          : worker.row.active
-            ? "In Progress"
-            : "Needs You"
-        : "To Do"),
-  );
-  const [isolated, setIsolated] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const stale = mine ? base.revision !== space.revision : coordinator !== space.coordinatorThreadId;
-  const maxed = mine && !record && base.tasks.length >= PROJECT_SPACE_MAX_TASKS;
-  const waiting =
-    shell &&
-    (shell.hasPendingApprovals || shell.hasPendingUserInput || shell.pendingSubagentRequest);
-  const unavailable =
-    !coordinator || !shell || shell.archivedAt || shell.projectId !== project.projectId;
-  const busy = operation.busy;
+  const [initial] = useState<ProjectSpaceTask>(() => {
+    const at = new Date().toISOString();
+    if (intent.checkpoint) return checkpoint(intent.checkpoint, intent.task, randomUUID(), at);
+    return (
+      intent.task ??
+      ({
+        id: randomUUID(),
+        title: "",
+        description: "",
+        threadId: null,
+        createdAt: at,
+        updatedAt: at,
+        status: "To Do",
+      } satisfies ProjectSpaceTask)
+    );
+  });
+  const [title, setTitle] = useState(initial.title);
+  const [description, setDescription] = useState(initial.description);
+  const [status, setStatus] = useState<ProjectSpaceTaskStatus>(initial.status);
+  const [confirming, setConfirming] = useState<"delete" | "clear" | null>(null);
+  const [cleared, setCleared] = useState(false);
+  const stale = base.revision !== space.revision;
+  // A receipt can resolve without a content revision while this editor is open.
+  const current = space.tasks.find((task) => task.id === initial.id);
+  const dispatch = cleared ? undefined : (current?.dispatch ?? initial.dispatch);
+  const linked = current ? current.threadId : initial.threadId;
+  const reviewer = current ? current.reviewThreadId : initial.reviewThreadId;
+  const pending =
+    dispatch &&
+    (!dispatch.delivered ||
+      (dispatch.kind === "delegate" && !linked) ||
+      (dispatch.kind === "review" && !reviewer));
   const error = stale
     ? gt`The project changed. Copy your edits and reopen this task.`
-    : maxed
+    : !intent.task && base.tasks.length >= PROJECT_SPACE_MAX_TASKS
       ? gt`This project has reached its task limit.`
-      : !mine && unavailable
-        ? gt`Set up a coordinator before sending work.`
-        : !mine && waiting
-          ? gt`The coordinator is waiting for an answer. Open its conversation to respond.`
-          : !mine && shell && isThreadRunWorking(shell)
-            ? gt`Wait for the coordinator to finish its turn, or send a message in the conversation.`
-            : null;
-
-  const save = async (delegate: boolean) => {
-    const now = new Date().toISOString();
-    const task = {
-      id: record?.id ?? randomUUID(),
+      : null;
+  const disabled = !actions.canEdit || operation.busy || !title.trim() || !!error;
+  const save = async (send?: "delegate" | "review") => {
+    const task: ProjectSpaceTask = {
+      ...initial,
       title: title.trim(),
       description: description.trim(),
       status,
-      createdAt: record?.createdAt ?? now,
-      updatedAt: now,
+      updatedAt: new Date().toISOString(),
       threadId: linked,
+      reviewThreadId: reviewer,
+      dispatch,
     };
-    await actions.update(base, updateTask(base, task));
-    if (delegate) onDelegate(task);
+    const saved = await actions.update(base, updateTask(base, task));
+    if (send) edit({ kind: "workers", from: task, saved, review: send === "review" });
     else close();
   };
-  const submit = async () => {
-    if (mine) return save(false);
-    if (!coordinator || (!worker && !agent.selection)) return;
-    await actions.message(
-      project.projectId,
-      coordinator,
-      taskBrief({
-        title,
-        description,
-        isolation: isolated ? "worktree" : "shared",
-        ...(worker?.threadId
-          ? { followup: worker.threadId }
-          : agent.selection
-            ? {
-                instanceId: agent.selection.instanceId,
-                model: agent.selection.model,
-              }
-            : {}),
-      }),
-    );
-    close();
-    open(coordinator);
-  };
   const remove = async () => {
-    if (!record) return;
     await actions.update(base, {
       ...base,
-      tasks: base.tasks.filter((item) => item.id !== record.id),
+      tasks: base.tasks.filter((item) => item.id !== initial.id),
     });
     close();
   };
-  const disabled = !actions.canEdit || busy || !title.trim() || !!error;
-  const heading = mine
-    ? record
+  const heading = intent.checkpoint
+    ? intent.task
+      ? gt`Update checkpoint`
+      : gt`Save checkpoint`
+    : intent.task
       ? gt`Edit task`
-      : worker
-        ? gt`Save checkpoint`
-        : gt`New task`
-    : worker
-      ? gt`Follow up`
-      : gt`New worker task`;
+      : gt`New task`;
   return (
     <div className="space-y-4 p-2">
-      <div className="flex items-center gap-1">
-        <Button
-          size="icon-sm"
-          variant="ghost-muted"
-          aria-label={gt`Back to tasks`}
-          disabled={busy}
-          onClick={close}
-        >
-          <ArrowLeftIcon />
-        </Button>
-        <h3 className="text-sm font-semibold">{heading}</h3>
-      </div>
-      <fieldset className="space-y-3" disabled={busy || !actions.canEdit}>
+      <TaskHeading title={heading} busy={operation.busy} close={close} />
+      <fieldset className="space-y-3" disabled={operation.busy || !actions.canEdit}>
         <label className="grid gap-1.5 text-sm font-medium">
           <T>Task</T>
           <Input
@@ -186,137 +189,167 @@ export function TaskEditor({
           />
         </label>
         <label className="grid gap-1.5 text-sm font-medium">
-          {mine ? gt`Notes and evidence` : gt`Instructions for the worker`}
+          <T>Notes and decisions</T>
           <Textarea
-            rows={5}
+            rows={4}
             value={description}
             maxLength={maxDescription}
-            placeholder={
-              mine
-                ? gt`Current state, decisions and next steps…`
-                : gt`Include constraints, what to verify and what to return…`
-            }
+            placeholder={gt`Current state, decisions and next steps…`}
             onChange={(event) => setDescription(event.target.value)}
           />
         </label>
-        {mine && (
-          <label className="grid gap-1.5 text-sm font-medium">
-            <T>Status</T>
-            <select
-              className={SELECT_STYLE}
-              value={status}
-              aria-label={gt`Task status`}
-              onChange={(event) =>
-                setStatus(
-                  ProjectSpaceTaskStatus.literals.find((value) => value === event.target.value) ??
-                    status,
-                )
-              }
-            >
-              {ProjectSpaceTaskStatus.literals.map((value) => (
-                <option key={value} value={value}>
-                  {labels[value]}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {!mine && !worker && (
-          <>
-            <ModelField {...agent} label={gt`Worker model`} />
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={isolated}
-                onChange={(event) => setIsolated(event.target.checked)}
-              />
-              <GitForkIcon className="size-4 text-muted-foreground" />
-              <T>Use a separate Git worktree</T>
-            </label>
-          </>
-        )}
+        <label className="grid gap-1.5 text-sm font-medium">
+          <T>Status</T>
+          <select
+            className={SELECT_STYLE}
+            value={status}
+            aria-label={gt`Task status`}
+            onChange={(event) =>
+              setStatus(
+                ProjectSpaceTaskStatus.literals.find((value) => value === event.target.value) ??
+                  status,
+              )
+            }
+          >
+            {ProjectSpaceTaskStatus.literals.map((value) => (
+              <option key={value} value={value}>
+                {labels[value]}
+              </option>
+            ))}
+          </select>
+        </label>
       </fieldset>
-      {!mine && (
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          {worker
-            ? gt`The coordinator will send your request to this worker’s existing thread.`
-            : isolated
-              ? gt`The coordinator will request a worker on the chosen model. Its worktree starts at the last commit.`
-              : gt`The coordinator will request a worker on the chosen model. The worker shares this project folder.`}
-        </p>
-      )}
-      {mine &&
-        worker &&
-        !record &&
-        worker.result.length + worker.description.length + 2 > maxDescription && (
-          <p className="text-xs text-muted-foreground">
-            <T>The notes contain an excerpt. Open the linked thread for the full result.</T>
+      {dispatch && (
+        <div className="space-y-1.5 text-xs text-muted-foreground">
+          <p>
+            {dispatch.delivered
+              ? gt`Sent to coordinator · ${{ time: new Date(dispatch.requestedAt).toLocaleString() }}`
+              : gt`Delivery unconfirmed. Check the coordinator before sending again.`}
           </p>
-        )}
-      {mine && linked && (
-        <Button variant="outline" size="sm" onClick={() => open(linked)}>
-          <ArrowUpRightIcon />
-          <T>Open linked thread</T>
-        </Button>
+          {pending && dispatch.delivered && (
+            <p>
+              <T>
+                Waiting for a single matching worker. Check the conversation if several workers were
+                launched.
+              </T>
+            </p>
+          )}
+          {pending && (
+            <div className="flex flex-wrap gap-1">
+              <Button size="xs" variant="outline" onClick={refresh}>
+                <T>Refresh</T>
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => open(dispatch.coordinatorThreadId)}
+              >
+                <T>Check conversation</T>
+              </Button>
+              {actions.canEdit && (
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  disabled={operation.busy}
+                  onClick={() => setConfirming("clear")}
+                >
+                  <T>Clear request</T>
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {initial.evidence && <Evidence evidence={initial.evidence} />}
+      {initial.review && <Evidence evidence={initial.review} review />}
+      {(linked || reviewer) && (
+        <div className="flex flex-wrap gap-1.5">
+          {linked && (
+            <Button variant="outline" size="xs" onClick={() => open(linked)}>
+              <ArrowUpRightIcon />
+              <T>Open worker</T>
+            </Button>
+          )}
+          {reviewer && (
+            <Button variant="outline" size="xs" onClick={() => open(reviewer)}>
+              <ArrowUpRightIcon />
+              <T>Open reviewer</T>
+            </Button>
+          )}
+        </div>
+      )}
+      {base.coordinatorThreadId && actions.canEdit && !pending && !confirming && (
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => void operation.run(() => save("delegate"))}
+          >
+            {linked ? gt`Follow up…` : gt`Delegate…`}
+          </Button>
+          {linked && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => void operation.run(() => save("review"))}
+            >
+              <T>Request review…</T>
+            </Button>
+          )}
+        </div>
       )}
       {(operation.error || error) && (
         <p role="alert" className="text-sm text-destructive">
           {operation.error ?? error}
         </p>
       )}
-      {!mine && unavailable && (
-        <Button
-          variant="outline"
-          onClick={() => showWorkspaceDialog({ kind: "project", ref: project })}
-        >
-          <T>Set up coordinator</T>
-        </Button>
-      )}
       {confirming && (
         <p className="text-sm">
-          <T>Delete this task and its notes? Linked conversations will stay in Threads.</T>
+          {confirming === "clear"
+            ? gt`Remove the delivery notice? Any work already started will continue. Save the task to apply this change.`
+            : gt`Delete this task and its notes? Linked conversations will stay in Threads.`}
         </p>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {mine && record && actions.canEdit && (
+        {intent.task && actions.canEdit && confirming !== "clear" && (
           <Button
             size="sm"
             variant="ghost-destructive"
             className="me-auto"
-            disabled={busy || stale}
-            onClick={() => (confirming ? void operation.run(remove) : setConfirming(true))}
+            disabled={operation.busy || stale}
+            onClick={() =>
+              confirming === "delete" ? void operation.run(remove) : setConfirming("delete")
+            }
           >
-            {confirming ? gt`Confirm deletion` : gt`Delete`}
+            {confirming === "delete" ? gt`Confirm deletion` : gt`Delete`}
+          </Button>
+        )}
+        {confirming === "clear" && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setCleared(true);
+              setConfirming(null);
+            }}
+          >
+            <T>Remove notice</T>
           </Button>
         )}
         <Button
           size="sm"
           variant="ghost-muted"
-          disabled={busy}
-          onClick={confirming ? () => setConfirming(false) : close}
+          disabled={operation.busy}
+          onClick={confirming ? () => setConfirming(null) : close}
         >
           <T>Cancel</T>
         </Button>
         {!confirming && actions.canEdit && (
-          <>
-            {mine && coordinator && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={disabled}
-                onClick={() => void operation.run(() => save(true))}
-              >
-                <T>Delegate…</T>
-              </Button>
-            )}
-            <Button
-              size="sm"
-              disabled={disabled || (!mine && (worker ? !description.trim() : !agent.selection))}
-              onClick={() => void operation.run(submit)}
-            >
-              {busy ? gt`Working…` : mine ? gt`Save task` : gt`Send to coordinator`}
-            </Button>
-          </>
+          <Button size="sm" disabled={disabled} onClick={() => void operation.run(() => save())}>
+            {operation.busy ? gt`Working…` : gt`Save task`}
+          </Button>
         )}
       </div>
     </div>

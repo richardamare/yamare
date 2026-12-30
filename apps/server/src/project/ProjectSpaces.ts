@@ -15,6 +15,7 @@ import {
   ProjectSpaceStorageError,
   type ProjectSpace,
   type ProjectSpaceSaveInput,
+  type ProjectSpaceTask,
 } from "@t3tools/contracts/projectSpace";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -117,7 +118,15 @@ const make = Effect.gen(function* () {
     { coordinatorThreadId, assistants, tasks }: ProjectSpaceContent,
   ) {
     const ids = new Set(
-      [coordinatorThreadId, ...assistants, ...tasks].flatMap((entry) => {
+      [
+        coordinatorThreadId,
+        ...assistants,
+        ...tasks,
+        ...tasks.flatMap((task) => [
+          task.reviewThreadId ?? null,
+          task.dispatch?.coordinatorThreadId ?? null,
+        ]),
+      ].flatMap((entry) => {
         const id = typeof entry === "string" || entry === null ? entry : entry.threadId;
         return id === null ? [] : [id];
       }),
@@ -139,11 +148,59 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // Recover a send from the persisted turn, including when the UI never received its response.
+  // Never infer identity from task titles, elapsed time, the newest run or a different project.
+  const reconcileDispatches = Effect.fnUntraced(function* (
+    projectId: ProjectId,
+    tasks: readonly ProjectSpaceTask[],
+  ) {
+    const ids = tasks.flatMap((task) => (task.dispatch ? [task.dispatch.messageId] : []));
+    if (!ids.length) return tasks;
+    const rows = yield* sql<{
+      readonly messageId: string;
+      readonly coordinator: string;
+      readonly worker: ThreadId | null;
+    }>`
+      SELECT m.message_id AS "messageId", m.thread_id AS "coordinator",
+        CASE WHEN COUNT(DISTINCT s.child_thread_id) = 1 THEN MAX(child.thread_id) END AS "worker"
+      FROM orchestration_v2_projection_messages AS m
+      JOIN orchestration_v2_projection_threads AS parent
+        ON parent.thread_id = m.thread_id AND parent.project_id = ${projectId}
+        AND parent.deleted_at IS NULL
+      LEFT JOIN orchestration_v2_projection_subagents AS s
+        ON s.thread_id = m.thread_id AND s.run_id = m.run_id AND s.origin = 'app_owned'
+      LEFT JOIN orchestration_v2_projection_threads AS child
+        ON child.thread_id = s.child_thread_id AND child.project_id = parent.project_id
+        AND child.deleted_at IS NULL
+        AND json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+        AND json_extract(child.payload_json, '$.lineage.parentThreadId') = parent.thread_id
+      WHERE m.role = 'user' AND ${sql.in("m.message_id", ids)}
+      GROUP BY m.message_id, m.thread_id
+    `;
+    const receipts = new Map(rows.map((row) => [row.messageId, row]));
+    return tasks.map((task) => {
+      if (!task.dispatch) return task;
+      const { dispatch } = task;
+      const row = receipts.get(dispatch.messageId);
+      const delivered = row?.coordinator === dispatch.coordinatorThreadId;
+      const worker = delivered ? row.worker : null;
+      const resolved = { ...task, dispatch: { ...dispatch, delivered } };
+      if (!worker) return resolved;
+      if (dispatch.kind === "review" && worker !== task.threadId) {
+        return { ...resolved, reviewThreadId: worker };
+      }
+      return dispatch.kind === "delegate" && task.threadId === null
+        ? { ...resolved, threadId: worker }
+        : resolved;
+    });
+  });
+
   const get: ProjectSpaces["Service"]["get"] = Effect.fn("ProjectSpaces.get")(
     function* (projectId) {
       yield* requireProject(projectId);
       const { content, revision, updatedAt } = yield* read(projectId);
-      const threads = yield* namedThreads(projectId, content);
+      const tasks = yield* reconcileDispatches(projectId, content.tasks);
+      const threads = yield* namedThreads(projectId, { ...content, tasks });
       const { coordinatorThreadId } = content;
       return {
         projectId,
@@ -154,10 +211,16 @@ const make = Effect.gen(function* () {
           coordinatorThreadId !== null && threads.get(coordinatorThreadId)?.archived === false
             ? coordinatorThreadId
             : null,
+        ...(coordinatorThreadId !== null && threads.get(coordinatorThreadId)?.archived
+          ? { archivedCoordinatorThreadId: coordinatorThreadId }
+          : {}),
         assistants: content.assistants.filter(({ threadId }) => threads.has(threadId)),
-        tasks: content.tasks.map((task) =>
-          task.threadId === null || threads.has(task.threadId) ? task : { ...task, threadId: null },
-        ),
+        tasks: tasks.map(({ threadId, reviewThreadId, dispatch, ...task }) => ({
+          ...task,
+          threadId: threadId !== null && threads.has(threadId) ? threadId : null,
+          ...(reviewThreadId && threads.has(reviewThreadId) ? { reviewThreadId } : {}),
+          ...(dispatch && threads.has(dispatch.coordinatorThreadId) ? { dispatch } : {}),
+        })),
       };
     },
     (effect, projectId) =>
@@ -196,25 +259,28 @@ const make = Effect.gen(function* () {
       }
       if (thread.isChild) return yield* reject(threadId, "child-thread");
     }
-    for (const { threadId } of content.tasks) {
-      if (threadId !== null && !threads.has(threadId)) {
-        return yield* reject(threadId, "not-in-project");
+    for (const { threadId, reviewThreadId, dispatch } of content.tasks) {
+      for (const id of [threadId, reviewThreadId, dispatch?.coordinatorThreadId]) {
+        if (id && !threads.has(id)) return yield* reject(id, "not-in-project");
+      }
+      if (
+        reviewThreadId &&
+        (reviewThreadId === threadId || !threads.get(reviewThreadId)?.isChild)
+      ) {
+        return yield* reject(reviewThreadId, "invalid-reviewer");
       }
     }
   });
 
   const save: ProjectSpaces["Service"]["save"] = Effect.fn("ProjectSpaces.save")(
-    function* ({ projectId, expectedRevision, ...content }) {
+    function* ({ projectId, expectedRevision, clearArchivedCoordinator, ...content }) {
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
-      const encoded = yield* encodeContent(content);
       const revision = expectedRevision + 1;
       yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* requireProject(projectId);
-          const [stored] = yield* sql<{ readonly revision: number }>`
-            SELECT revision FROM yamare_project_spaces WHERE project_id = ${projectId}
-          `;
-          const currentRevision = stored?.revision ?? 0;
+          const stored = yield* read(projectId);
+          const currentRevision = stored.revision;
           if (currentRevision !== expectedRevision) {
             return yield* new ProjectSpaceConflictError({
               projectId,
@@ -223,6 +289,18 @@ const make = Effect.gen(function* () {
             });
           }
           yield* requireValidThreads(projectId, content);
+          // The picker hides archived conversations. Editing unrelated fields must not turn
+          // that omission into a permanent change of role.
+          let coordinatorThreadId = content.coordinatorThreadId;
+          const previous = stored.content.coordinatorThreadId;
+          if (!coordinatorThreadId && previous && !clearArchivedCoordinator) {
+            const threads = yield* namedThreads(projectId, {
+              ...EMPTY,
+              coordinatorThreadId: previous,
+            });
+            if (threads.get(previous)?.archived) coordinatorThreadId = previous;
+          }
+          const encoded = yield* encodeContent({ ...content, coordinatorThreadId });
           yield* sql`
             INSERT INTO yamare_project_spaces (project_id, revision, updated_at, content_json)
             VALUES (${projectId}, ${revision}, ${updatedAt}, ${encoded})
@@ -250,7 +328,20 @@ const make = Effect.gen(function* () {
   )(
     function* ({ projectId, threadId, quote }) {
       const { content } = yield* read(projectId).pipe(NodeSqliteClient.readOnly);
-      const text = renderProjectContext(content, threadId, quote);
+      let visible = content;
+      if (threadId === content.coordinatorThreadId && content.assistants.length) {
+        const roster = yield* namedThreads(projectId, {
+          ...EMPTY,
+          assistants: content.assistants,
+        }).pipe(NodeSqliteClient.readOnly);
+        visible = {
+          ...content,
+          assistants: content.assistants.filter(
+            (bot) => roster.get(bot.threadId)?.archived === false,
+          ),
+        };
+      }
+      const text = renderProjectContext(visible, threadId, quote);
       if (text === "") return { text, key: "" };
       const digest = yield* crypto.digest(Digest.sha256, new TextEncoder().encode(text));
       return { text, key: Hex.encode(digest) };

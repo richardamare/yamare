@@ -81,8 +81,8 @@ export function ProjectEditor({
   const [base] = useState(space);
   const [instructions, setInstructions] = useState(base.instructions);
   const [knowledge, setKnowledge] = useState(base.knowledge);
-  const [coordinator, setCoordinator] = useState<ThreadId | "new" | "none">(
-    base.coordinatorThreadId ?? "new",
+  const [coordinator, setCoordinator] = useState<ThreadId | "new" | "none" | "archived">(
+    base.coordinatorThreadId ?? (base.archivedCoordinatorThreadId ? "archived" : "new"),
   );
   const stale = space.revision !== base.revision;
   const threads = useQuietThreadShells().filter(
@@ -101,25 +101,30 @@ export function ProjectEditor({
       ...base,
       instructions: instructions.trim(),
       knowledge: knowledge.map((doc) => ({ ...doc, title: doc.title.trim() })),
-      coordinatorThreadId: coordinator === "new" || coordinator === "none" ? null : coordinator,
+      coordinatorThreadId:
+        coordinator === "new" || coordinator === "none" || coordinator === "archived"
+          ? null
+          : coordinator,
     };
     let id = content.coordinatorThreadId;
     if (creating && model.selection) {
       id = await actions.createConversation(
         base,
+        "coordinator",
         gt`Coordinator · ${{ project: title }}`,
         model.selection,
         (threadId) => ({ ...content, coordinatorThreadId: threadId }),
       );
     } else {
-      await actions.update(base, content);
+      await actions.update(base, content, coordinator === "none");
     }
     focusProject();
     close();
     if (id === null) {
       await openDraft(project, { environmentSelection: "manual" });
     } else {
-      if (id !== base.coordinatorThreadId) showTaskDock(project);
+      if (id !== base.coordinatorThreadId)
+        showTaskDock(project, base.tasks.length ? "mine" : "workers");
       await actions.go(id);
     }
   };
@@ -154,11 +159,14 @@ export function ProjectEditor({
                   const value = event.target.value;
                   setCoordinator(
                     threads.find((thread) => thread.id === value)?.id ??
-                      (value === "new" ? "new" : "none"),
+                      (value === "new" || value === "archived" ? value : "none"),
                   );
                 }}
               >
                 <option value="new">{gt`New conversation`}</option>
+                {base.archivedCoordinatorThreadId && (
+                  <option value="archived">{gt`Keep archived coordinator`}</option>
+                )}
                 {base.coordinatorThreadId &&
                   !threads.some(({ id }) => id === base.coordinatorThreadId) && (
                     <option value={base.coordinatorThreadId}>{gt`Current coordinator`}</option>
@@ -173,6 +181,17 @@ export function ProjectEditor({
             </label>
             {coordinator === "new" && <ModelField {...model} label={gt`Coordinator model`} />}
           </div>
+          {base.tasks.length > 0 &&
+            coordinator !== "none" &&
+            coordinator !== "archived" &&
+            coordinator !== base.coordinatorThreadId && (
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  Personal notes stay private. After saving, choose Prepare handoff in My tasks to
+                  share selected decisions.
+                </T>
+              </p>
+            )}
           <label className="grid gap-1.5 text-sm font-medium">
             <T>Project instructions</T>
             <Textarea
@@ -248,10 +267,16 @@ export function BotEditor({
       });
       close();
     } else if (model.selection) {
-      const id = await actions.createConversation(base, name.trim(), model.selection, (newId) => ({
-        ...base,
-        assistants: [...base.assistants, bot(newId)],
-      }));
+      const id = await actions.createConversation(
+        base,
+        "assistant",
+        name.trim(),
+        model.selection,
+        (newId) => ({
+          ...base,
+          assistants: [...base.assistants, bot(newId)],
+        }),
+      );
       focusProject();
       close();
       await actions.go(id);

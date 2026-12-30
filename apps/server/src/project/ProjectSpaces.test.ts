@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   EventId,
+  MessageId,
   ProjectId,
   ProviderThreadId,
   RunAttemptId,
@@ -233,10 +234,106 @@ describe("ProjectSpaces", () => {
       yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = ${at} WHERE thread_id = ${lead}`;
       const archived = yield* spaces.get(alpha);
       assert.isNull(archived.coordinatorThreadId);
+      assert.equal(archived.archivedCoordinatorThreadId, lead);
       assert.equal(archived.tasks[0]?.threadId, lead);
+      yield* spaces.save({
+        projectId: alpha,
+        expectedRevision: archived.revision,
+        ...empty,
+        tasks: [{ ...task(lead), description: "Still relevant" }],
+      });
+      assert.isNull((yield* spaces.get(alpha)).coordinatorThreadId);
       yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = NULL WHERE thread_id = ${lead}`;
       assert.equal((yield* spaces.get(alpha)).coordinatorThreadId, lead);
+      yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = ${at} WHERE thread_id = ${lead}`;
+      yield* spaces.save({
+        projectId: alpha,
+        expectedRevision: 2,
+        ...empty,
+        clearArchivedCoordinator: true,
+      });
+      yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at = NULL WHERE thread_id = ${lead}`;
+      assert.isNull((yield* spaces.get(alpha)).coordinatorThreadId);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "locates a single worker by the coordinator message and keeps review and owner evidence apart",
+    () =>
+      Effect.gen(function* () {
+        const spaces = yield* ProjectSpaces.ProjectSpaces;
+        const sql = yield* SqlClient.SqlClient;
+        yield* createProject(alpha);
+        yield* createProject(beta);
+        const lead = yield* createThread("lead", alpha);
+        const child = (id: string, projectId = alpha) =>
+          createThread(id, projectId, {
+            lineage: { parentThreadId: lead, relationshipToParent: "subagent", rootThreadId: lead },
+          });
+        const author = yield* child("author");
+        const reviewer = yield* child("reviewer");
+        const outside = yield* child("outside", beta);
+        const dispatch = {
+          kind: "delegate" as const,
+          coordinatorThreadId: lead,
+          messageId: MessageId.make("brief"),
+          requestedAt: at,
+          delivered: false,
+        };
+        const save = (expectedRevision: number, entry: ProjectSpaceTask) =>
+          spaces.save({
+            projectId: alpha,
+            expectedRevision,
+            ...empty,
+            coordinatorThreadId: lead,
+            tasks: [entry],
+          });
+        const message = (id: string) => sql`
+        INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES (${id}, ${lead}, ${id}, 'user', 0, ${at}, ${at}, '{}')
+      `;
+        const worker = (id: string, thread: ThreadId) => sql`
+        INSERT INTO orchestration_v2_projection_subagents
+          (subagent_id, thread_id, run_id, parent_node_id, provider, origin, status, updated_at, payload_json, child_thread_id)
+        VALUES (${thread}, ${lead}, ${id}, 'root', 'claudeAgent', 'app_owned', 'completed', ${at}, '{}', ${thread})
+      `;
+        const current = () => spaces.get(alpha).pipe(Effect.map((space) => space.tasks[0]!));
+        yield* save(0, { ...task(null), dispatch, description: "Private decision" });
+        assert.isFalse((yield* current()).dispatch?.delivered);
+        yield* message("brief");
+        assert.isTrue((yield* current()).dispatch?.delivered);
+        assert.isNull((yield* current()).threadId);
+        yield* worker("brief", author);
+        const linked = yield* current();
+        assert.equal(linked.threadId, author);
+        const evidence = { text: "Checks passed", partial: false, recordedAt: at };
+        yield* save(1, {
+          ...linked,
+          evidence,
+          dispatch: { ...dispatch, kind: "review", messageId: MessageId.make("review") },
+        });
+        yield* message("review");
+        yield* worker("review", reviewer);
+        assert.deepInclude(yield* current(), {
+          threadId: author,
+          reviewThreadId: reviewer,
+          description: "Private decision",
+          evidence,
+        });
+        yield* worker("review", outside);
+        assert.isUndefined(
+          (yield* current()).reviewThreadId,
+          "An ambiguous run cannot select a reviewer",
+        );
+        yield* sql`DELETE FROM orchestration_v2_projection_subagents WHERE child_thread_id = ${reviewer}`;
+        assert.isUndefined(
+          (yield* current()).reviewThreadId,
+          "Workers in another project stay private",
+        );
+        const error = yield* save(2, { ...linked, reviewThreadId: author }).pipe(Effect.flip);
+        assert.deepInclude(error, { reason: "invalid-reviewer" });
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("drops references to a deleted thread but keeps the task", () =>
@@ -347,6 +444,10 @@ describe("ProjectSpaces", () => {
 
       assert.match(yield* context(lead), /role: coordinator[\s\S]*delegate_task/);
       assert.notInclude(yield* context(lead), "ROLE-ONLY");
+      assert.notInclude(yield* context(lead), "PRIVATE-TASK");
+      assert.include(yield* context(lead), '"name":"Docs","threadId":"helper"');
+      yield* (yield* SqlClient.SqlClient)`UPDATE orchestration_v2_projection_threads SET archived_at = ${at} WHERE thread_id = ${helper}`;
+      assert.notInclude(yield* context(lead), '"threadId":"helper"');
       assert.include(yield* context(helper), "ROLE-ONLY");
       assert.notInclude(yield* context(helper), "coordinator");
       assert.equal(yield* context(lead, beta), "");

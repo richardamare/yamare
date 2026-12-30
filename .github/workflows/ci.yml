@@ -79,6 +79,7 @@ jobs:
           src/components/onboarding/WelcomePage.agents.browser.test.tsx
           src/components/onboarding/WelcomePage.import.browser.test.tsx
           src/components/Sidebar.browser.test.tsx
+          src/yamare/Workspace.browser.test.tsx
 
   desktop:
     name: ${{ matrix.name }}

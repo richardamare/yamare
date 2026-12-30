@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { WorkerTask } from "@t3tools/client-runtime/yamare/worker-tasks";
+import { linkedTask, type WorkerTask } from "@t3tools/client-runtime/yamare/worker-tasks";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectSpace } from "@t3tools/contracts/projectSpace";
 import { T, useGT } from "gt-react";
@@ -67,6 +67,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   const [editing, setEditing] = useState<TaskIntent | null>(null);
   const { canEdit, go } = useProjectActions(dock.ref.environmentId);
   const chooseTab = (tab: TaskTab) => {
+    query.refresh();
     setEditing(null);
     showTaskDock(dock.ref, tab);
   };
@@ -82,7 +83,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
     else setEditing(mine ? { kind: "mine" } : { kind: "workers" });
   };
   const edit = (intent: TaskIntent) => {
-    showTaskDock(dock.ref, intent.kind);
+    showTaskDock(dock.ref, intent.kind === "handoff" ? "mine" : intent.kind);
     setEditing(intent);
   };
   const tabClass =
@@ -171,7 +172,8 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
                 intent={editing}
                 close={() => setEditing(null)}
                 open={open}
-                onDelegate={(from) => edit({ kind: "workers", from })}
+                edit={edit}
+                refresh={query.refresh}
               />
             ) : (
               <TaskOverview
@@ -182,6 +184,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
                 edit={edit}
                 canEdit={canEdit}
                 add={newTask}
+                refresh={query.refresh}
               />
             )}
           </div>
@@ -210,6 +213,7 @@ function TaskOverview({
   edit,
   open,
   add,
+  refresh,
 }: {
   dock: TaskDockState;
   space: ProjectSpace;
@@ -218,6 +222,7 @@ function TaskOverview({
   edit: (intent: TaskIntent) => void;
   open: (id: ThreadId) => void;
   add: () => void;
+  refresh: () => void;
 }) {
   const gt = useGT();
   const labels = useStatusLabels();
@@ -255,7 +260,12 @@ function TaskOverview({
     }
     const copy = () => {
       const lines = tasks.map((task) => {
-        const result = "result" in task ? task.result : task.description;
+        const result =
+          "result" in task
+            ? task.result
+            : [task.description, task.evidence?.text, task.review?.text]
+                .filter(Boolean)
+                .join("\n\n");
         return [
           `- [${labels[task.status]}] ${task.title}`,
           task.threadId && `  ${task.threadId}`,
@@ -275,20 +285,45 @@ function TaskOverview({
     };
     return (
       <>
+        {mine && (
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+            {canEdit && coordinator && (
+              <Button variant="outline" size="xs" onClick={() => edit({ kind: "handoff" })}>
+                <T>Prepare handoff</T>
+              </Button>
+            )}
+            <Button size="xs" variant="ghost-muted" onClick={refresh}>
+              <T>Refresh</T>
+            </Button>
+          </div>
+        )}
         <TaskList
           projectName={name}
           tasks={tasks}
           onEdit={(task) => edit({ kind: "mine", task })}
-          renderDetails={(worker) => (
-            <WorkerDetails
-              worker={worker}
-              environmentId={dock.ref.environmentId}
-              canEdit={canEdit}
-              open={open}
-              followUp={() => edit({ kind: "workers", followup: worker })}
-              save={() => edit({ kind: "mine", checkpoint: worker })}
-            />
-          )}
+          renderDetails={(worker) => {
+            const from = linkedTask(space.tasks, worker.threadId);
+            const binding = from ? { from } : {};
+            return (
+              <WorkerDetails
+                worker={worker}
+                environmentId={dock.ref.environmentId}
+                canEdit={canEdit}
+                open={open}
+                hasCheckpoint={!!from}
+                followUp={() => edit({ kind: "workers", worker, ...binding })}
+                review={
+                  from && from.reviewThreadId === worker.threadId
+                    ? null
+                    : (source) =>
+                        edit({ kind: "workers", worker: source, review: true, ...binding })
+                }
+                save={(source) =>
+                  edit({ kind: "mine", checkpoint: source, ...(from ? { task: from } : {}) })
+                }
+              />
+            );
+          }}
         />
         <div className="sticky bottom-1 flex justify-end">
           <Button size="xs-pill" variant="outline" onClick={copy}>
@@ -300,7 +335,20 @@ function TaskOverview({
     );
   };
   return !mine && coordinator ? (
-    <WorkerRecords coordinator={scopeThreadRef(dock.ref.environmentId, coordinator)}>
+    <WorkerRecords
+      coordinator={scopeThreadRef(dock.ref.environmentId, coordinator)}
+      refreshOnDiscovery={
+        space.tasks.some(
+          (task) =>
+            task.dispatch &&
+            (!task.dispatch.delivered ||
+              (task.dispatch.kind === "delegate" && !task.threadId) ||
+              (task.dispatch.kind === "review" && !task.reviewThreadId)),
+        )
+          ? refresh
+          : null
+      }
+    >
       {list}
     </WorkerRecords>
   ) : (

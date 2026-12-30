@@ -18,11 +18,9 @@ export function useModelChoice(ref: ScopedProjectRef, suggested?: ModelSelection
     entry.models.map(({ slug }) => ({ instanceId: entry.instanceId, model: slug })),
   );
   const selection =
-    [picked, suggested, defaultModel].find(
+    (picked ? [picked] : [suggested, defaultModel, choices[0]]).find(
       (item) => item && choices.some((option) => modelKey(option) === modelKey(item)),
-    ) ??
-    choices[0] ??
-    null;
+    ) ?? null;
   return { entries, selection, setPicked };
 }
 
@@ -45,7 +43,7 @@ export function ModelField({
         aria-label={label}
         className={SELECT_STYLE}
         value={selection ? modelKey(selection) : ""}
-        disabled={!selection}
+        disabled={entries.every((entry) => !entry.models.length)}
         onChange={(event) => {
           for (const entry of entries) {
             for (const model of entry.models) {
@@ -55,7 +53,13 @@ export function ModelField({
           }
         }}
       >
-        {!selection && <option value="">{gt`No agent is ready`}</option>}
+        {!selection && (
+          <option value="">
+            {entries.some((entry) => entry.models.length)
+              ? gt`Choose another model`
+              : gt`No agent is ready`}
+          </option>
+        )}
         {entries.map((entry) => (
           <optgroup key={entry.instanceId} label={entry.displayName}>
             {entry.models.map(({ slug, name }) => (
@@ -66,7 +70,7 @@ export function ModelField({
           </optgroup>
         ))}
       </select>
-      {!selection && (
+      {!selection && entries.every((entry) => !entry.models.length) && (
         <span className="text-xs font-normal text-muted-foreground">
           <T>Connect an agent in Settings to start a conversation.</T>
         </span>

@@ -4,6 +4,7 @@ import { findProjectByPath } from "@t3tools/client-runtime/state/projects";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  isAtomCommandInterrupted,
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -23,7 +24,7 @@ import { useGT } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { newMessageId, newProjectId, newThreadId, randomUUID } from "~/lib/utils";
+import { newMessageId, newProjectId, randomUUID } from "~/lib/utils";
 import {
   isProviderInstancePickerReady,
   providerInstanceEntriesFor,
@@ -38,6 +39,21 @@ import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
+
+import { beginConversationLaunch } from "./conversationLaunch";
+
+export function newSendAttempt() {
+  return {
+    messageId: newMessageId(),
+    commandId: CommandId.make(randomUUID()),
+    createdAt: new Date().toISOString(),
+  };
+}
+
+const inspectSpace = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "project-space:inspect",
+  tag: WS_METHODS.getProjectSpace,
+});
 
 const spaceQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "project-space:get",
@@ -139,6 +155,7 @@ export function useCreateWorkspace(environmentId: EnvironmentId) {
 }
 
 export function useProjectActions(environmentId: EnvironmentId) {
+  const inspect = useAtomCommand(inspectSpace, { reportFailure: false });
   const save = useAtomCommand(saveSpace, { reportFailure: false });
   const launch = useOrchestrationCommand(launchConversation, { reportFailure: false });
   const removeUnused = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
@@ -155,13 +172,18 @@ export function useProjectActions(environmentId: EnvironmentId) {
     });
   }
 
-  function persist(space: ProjectSpace, content: ProjectSpaceContent) {
+  function persist(
+    space: ProjectSpace,
+    content: ProjectSpaceContent,
+    clearArchivedCoordinator = false,
+  ) {
     const { instructions, knowledge, coordinatorThreadId, assistants, tasks } = content;
     return save({
       environmentId,
       input: {
         projectId: space.projectId,
         expectedRevision: space.revision,
+        ...(clearArchivedCoordinator ? { clearArchivedCoordinator } : {}),
         instructions,
         knowledge,
         coordinatorThreadId,
@@ -173,6 +195,7 @@ export function useProjectActions(environmentId: EnvironmentId) {
 
   async function createConversation(
     space: ProjectSpace,
+    role: "coordinator" | "assistant",
     title: string,
     modelSelection: ModelSelection,
     attach: (id: ThreadId) => ProjectSpaceContent,
@@ -181,12 +204,35 @@ export function useProjectActions(environmentId: EnvironmentId) {
       (item) => item.environmentId === environmentId && item.id === space.projectId,
     );
     if (!project) throw new Error(gt`This project is unavailable.`);
-    const threadId = newThreadId();
-    valueOf(
-      await launch({
+    const pending = beginConversationLaunch(
+      scopeProjectRef(environmentId, space.projectId),
+      space.revision,
+      role,
+      title,
+      modelSelection,
+    );
+    const { threadId, commandId } = pending;
+    const existing = readThreadShell(scopeThreadRef(environmentId, threadId));
+    if (
+      existing &&
+      (existing.projectId !== space.projectId ||
+        existing.archivedAt ||
+        existing.delegatedFrom ||
+        existing.lineage.relationshipToParent === "subagent" ||
+        existing.providerInstanceId !== modelSelection.instanceId ||
+        existing.modelSelection.model !== modelSelection.model)
+    ) {
+      pending.finish();
+      throw new Error(
+        gt`The unfinished conversation changed. Reopen this project and check its threads.`,
+      );
+    }
+    if (!existing) {
+      // The server deduplicates a previously accepted launch by command ID, even after a restart.
+      const launched = await launch({
         environmentId,
         input: {
-          commandId: CommandId.make(randomUUID()),
+          commandId,
           creationSource: "web",
           threadId,
           projectId: space.projectId,
@@ -197,14 +243,38 @@ export function useProjectActions(environmentId: EnvironmentId) {
           interactionMode: "default",
           workspaceStrategy: { type: "root" },
         },
-      }),
-    );
-    const saved = await persist(space, attach(threadId));
-    if (saved._tag === "Failure" && !isAtomCommandOutcomeUnknown(saved)) {
-      // A stale dialog must never overwrite a newer coordinator. Only discard a still-empty thread.
-      await removeUnused({ environmentId, input: { threadId, onlyIfUnused: true } });
+      });
+      if (
+        launched._tag === "Failure" &&
+        !isAtomCommandOutcomeUnknown(launched) &&
+        !isAtomCommandInterrupted(launched)
+      ) {
+        pending.finish();
+      }
+      valueOf(launched);
     }
-    valueOf(saved);
+    const saved = await persist(space, attach(threadId));
+    if (saved._tag === "Failure") {
+      // An earlier attempt may already have attached this conversation. Check before deleting
+      // or creating anything. An unanswered check keeps the original IDs available for retry.
+      const latest = await inspect({ environmentId, input: { projectId: space.projectId } });
+      if (latest._tag === "Success") {
+        const attached =
+          latest.value.coordinatorThreadId === threadId ||
+          latest.value.archivedCoordinatorThreadId === threadId ||
+          latest.value.assistants.some((assistant) => assistant.threadId === threadId);
+        if (attached) {
+          pending.finish();
+          return threadId;
+        }
+        if (!isAtomCommandOutcomeUnknown(saved) && !isAtomCommandInterrupted(saved)) {
+          await removeUnused({ environmentId, input: { threadId, onlyIfUnused: true } });
+          pending.finish();
+        }
+      }
+      throw squashAtomCommandFailure(saved);
+    }
+    pending.finish();
     return threadId;
   }
 
@@ -212,7 +282,14 @@ export function useProjectActions(environmentId: EnvironmentId) {
     projectId: ScopedProjectRef["projectId"],
     threadId: ThreadId,
     text: string,
+    attempt: ReturnType<typeof newSendAttempt>,
+    revision: number,
   ) {
+    const current = valueOf(await inspect({ environmentId, input: { projectId } }));
+    if (current.coordinatorThreadId !== threadId || current.revision !== revision)
+      throw new Error(
+        gt`This project changed. Check the coordinator and reopen the task before sending.`,
+      );
     const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
     if (!shell || shell.archivedAt || shell.projectId !== projectId)
       throw new Error(gt`Open the coordinator before sending this task.`);
@@ -220,12 +297,12 @@ export function useProjectActions(environmentId: EnvironmentId) {
       await start({
         environmentId,
         input: {
-          commandId: CommandId.make(randomUUID()),
+          commandId: attempt.commandId,
           threadId,
-          message: { messageId: newMessageId(), role: "user", text, attachments: [] },
+          message: { messageId: attempt.messageId, role: "user", text, attachments: [] },
           runtimeMode: shell.runtimeMode,
           interactionMode: shell.interactionMode,
-          createdAt: new Date().toISOString(),
+          createdAt: attempt.createdAt,
           resendAfterSocketLoss: false,
         },
       }),
@@ -237,7 +314,10 @@ export function useProjectActions(environmentId: EnvironmentId) {
     go,
     createConversation,
     message,
-    update: async (space: ProjectSpace, content: ProjectSpaceContent) =>
-      valueOf(await persist(space, content)),
+    update: async (
+      space: ProjectSpace,
+      content: ProjectSpaceContent,
+      clearArchivedCoordinator = false,
+    ) => valueOf(await persist(space, content, clearArchivedCoordinator)),
   };
 }

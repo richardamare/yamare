@@ -1,9 +1,16 @@
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectSpaceContent, ProjectSpaceTask } from "@t3tools/contracts/projectSpace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { taskStatusGroups } from "./taskStatusGroups.ts";
-import { taskBrief, updateTask, workerStatus } from "./workerTasks.ts";
+import {
+  checkpoint,
+  handoffBrief,
+  linkedTask,
+  taskBrief,
+  updateTask,
+  workerStatus,
+} from "./workerTasks.ts";
 
 describe("worker tasks", () => {
   it.each([
@@ -67,6 +74,97 @@ describe("worker tasks", () => {
     expect(brief).toContain("t3_thread_send");
     expect(brief).toContain("worker-1");
     expect(brief).not.toContain("delegate_task");
+  });
+
+  it("updates the original checkpoint without truncating the result behind a long prompt", () => {
+    const at = "2026-03-01T10:00:00Z";
+    const worker = {
+      threadId: ThreadId.make("worker-1"),
+      title: "Test a change",
+      description: "x".repeat(9000),
+      result: "Evidence",
+      status: "Done" as const,
+      model: "sonnet",
+    };
+    const first = checkpoint(worker, undefined, "one", at);
+    expect(first.description).toHaveLength(4000);
+    expect(first.evidence?.text).toBe("Evidence");
+    expect(first.status).toBe("To Verify");
+    const mine = { ...first, description: "Keep my decision", title: "My title" };
+    const again = checkpoint(
+      { ...worker, result: "z".repeat(6000) },
+      linkedTask([mine], worker.threadId),
+      "two",
+      at,
+    );
+    expect(again).toMatchObject({
+      title: "My title",
+      description: "Keep my decision",
+      id: "one",
+      evidence: { partial: true },
+    });
+    expect(again.evidence?.text).toHaveLength(4000);
+    expect(linkedTask([mine], null)).toBeUndefined();
+  });
+
+  it("retains worker evidence and records a second worker's review without self-approval", () => {
+    const at = "2026-03-01T10:00:00Z";
+    const author = ThreadId.make("author");
+    const reviewer = ThreadId.make("reviewer");
+    const task: ProjectSpaceTask = {
+      id: "one",
+      title: "Ship",
+      createdAt: at,
+      updatedAt: at,
+      status: "In Review",
+      description: "Decision",
+      threadId: author,
+      reviewThreadId: reviewer,
+      evidence: { text: "Ran 13 tests", recordedAt: at, partial: false },
+    };
+    const result = checkpoint(
+      {
+        threadId: reviewer,
+        status: "Done",
+        result: "Checked revision a22",
+        model: "other",
+        title: "Review",
+        description: "",
+      },
+      linkedTask([task], reviewer),
+      "other",
+      at,
+    );
+    expect(result).toMatchObject({
+      id: "one",
+      threadId: author,
+      evidence: task.evidence,
+      review: { text: "Checked revision a22" },
+      status: "To Verify",
+    });
+    const environmentId = EnvironmentId.make("local");
+    const handoff = handoffBrief([result], environmentId);
+    expect(handoff).toContain("t3-thread://v2/local/author");
+    expect(handoff).toContain("t3-thread://v2/local/reviewer");
+    expect(handoff).toContain("Decision");
+    expect(handoff).toContain("Checked revision a22");
+    expect(handoff).toContain("Ran 13 tests");
+    expect(handoff).not.toContain("\\n");
+    expect(handoffBrief([], environmentId)).not.toContain("Decision");
+    const review = taskBrief({
+      title: "Independent check",
+      environmentId,
+      instanceId: "provider-b",
+      model: "other",
+      isolation: "shared",
+      reviewOf: author,
+      description: "Read only",
+      requestId: "dispatch-1",
+    });
+    expect(review).toContain('"role":"review"');
+    expect(review).toContain('"clientRequestId":"dispatch-1"');
+    expect(review).toContain("t3-thread://v2/local/author");
+    expect(review).not.toContain("Decision");
   });
 
   it("saves a checkpoint separately from the worker result until the owner verifies it", () => {

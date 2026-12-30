@@ -1,16 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  createEnvironmentRpcQueryAtomFamily,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { deriveThreadSubagentsOverview } from "@t3tools/client-runtime/state/thread-subagents";
 import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import { asWorkerTask, type WorkerTask } from "@t3tools/client-runtime/yamare/worker-tasks";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowUpRightIcon, SquareIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useEnvironmentQuery } from "~/state/query";
 import { useOpenThreadFamily } from "~/components/ThreadRouteView";
 import { Button } from "~/components/ui/button";
 import {
@@ -24,15 +31,27 @@ import { threadEnvironment, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useWorkspaceAction } from "./useWorkspaceAction";
 
+// The live stream intentionally carries abbreviated prompts and results. Fetch one
+// expanded worker only, using the existing bounded projection RPC.
+const workerDetail = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "project-space:worker",
+  tag: ORCHESTRATION_V2_WS_METHODS.getThreadProjection,
+  staleTimeMs: 30_000,
+  idleTtlMs: 60_000,
+});
+
 export function WorkerRecords({
   coordinator,
+  refreshOnDiscovery,
   children,
 }: {
   coordinator: ScopedThreadRef;
+  refreshOnDiscovery: (() => void) | null;
   children: (tasks: readonly WorkerTask[], loading: boolean) => ReactNode;
 }) {
   const { environmentId, threadId } = coordinator;
   const resolve = useMessages();
+  const gt = useGT();
   useOpenThreadFamily(coordinator, true);
   const family = threadFamilyRead(useAtomValue(threadFamilies.familyAtom(environmentId, threadId)));
   const projection = useQuietThreadProjection(coordinator)?.projection ?? null;
@@ -46,15 +65,41 @@ export function WorkerRecords({
     childShellsComplete: family === "settled",
     resolve,
   });
+  const workerIds = refreshOnDiscovery
+    ? overview.rows
+        .map((row) => row.childThreadId)
+        .filter(Boolean)
+        .join(",")
+    : "";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only reconcile outstanding send receipts as new child threads arrive in the live family
+  useEffect(() => {
+    if (workerIds) refreshOnDiscovery?.();
+  }, [workerIds, refreshOnDiscovery]);
+  if (family === "failed" && !overview.rows.length) {
+    return (
+      <div className="space-y-2 p-3 text-sm text-muted-foreground">
+        <p role="alert">{gt`Could not load worker threads.`}</p>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => threadFamilies.refresh(appAtomRegistry, environmentId, threadId)}
+        >
+          <T>Retry</T>
+        </Button>
+      </div>
+    );
+  }
   return children(overview.rows.map(asWorkerTask), projection === null && family !== "settled");
 }
 
 export function WorkerDetails({
-  worker,
+  worker: preview,
   environmentId,
   canEdit,
   open,
   followUp,
+  hasCheckpoint,
+  review,
   save,
 }: {
   worker: WorkerTask;
@@ -62,9 +107,22 @@ export function WorkerDetails({
   canEdit: boolean;
   open: (id: ThreadId) => void;
   followUp: () => void;
-  save: () => void;
+  hasCheckpoint: boolean;
+  review: ((worker: WorkerTask) => void) | null;
+  save: (worker: WorkerTask) => void;
 }) {
   const gt = useGT();
+  const agent = preview.row.rawSubagent ?? preview.row.subagent;
+  const detail = useEnvironmentQuery(
+    agent && (agent.promptOmitted || agent.resultOmitted)
+      ? workerDetail({
+          environmentId,
+          input: { threadId: agent.threadId, fields: ["subagents"], subagentId: agent.id },
+        })
+      : null,
+  );
+  const expanded = detail.data?.subagents.find((item) => item.id === agent?.id);
+  const worker = expanded ? asWorkerTask({ ...preview.row, rawSubagent: expanded }) : preview;
   const operation = useWorkspaceAction();
   const interrupt = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
   const stopWorkflow = useAtomCommand(orchestrationEnvironment.stopWorkflow, {
@@ -88,9 +146,29 @@ export function WorkerDetails({
   return (
     <div className="space-y-3 px-3 pb-3">
       {worker.description && (
-        <p className="max-h-36 overflow-auto text-xs whitespace-pre-wrap text-muted-foreground select-text wrap-anywhere">
-          {worker.description}
+        <details className="text-xs text-muted-foreground" open={!worker.result}>
+          <summary className="cursor-pointer hover:text-foreground">
+            <T>Worker instructions</T>
+          </summary>
+          <p className="mt-1 max-h-36 overflow-auto whitespace-pre-wrap select-text wrap-anywhere">
+            {worker.description}
+          </p>
+        </details>
+      )}
+      {detail.isPending && (
+        <p role="status" className="text-xs text-muted-foreground">
+          <T>Loading full result…</T>
         </p>
+      )}
+      {detail.error && (
+        <div className="text-xs text-muted-foreground">
+          <p role="alert">
+            <T>The full result could not be loaded.</T>
+          </p>
+          <Button size="xs" variant="outline" onClick={detail.refresh}>
+            <T>Retry</T>
+          </Button>
+        </div>
       )}
       {worker.result && (
         <p className="max-h-56 overflow-auto text-sm whitespace-pre-wrap select-text wrap-anywhere">
@@ -114,9 +192,24 @@ export function WorkerDetails({
             <T>Follow up</T>
           </Button>
         )}
+        {canEdit && review && threadId && worker.status === "Done" && (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={detail.isPending}
+            onClick={() => review(worker)}
+          >
+            <T>Request review…</T>
+          </Button>
+        )}
         {canEdit && (
-          <Button size="xs" variant="outline" onClick={save}>
-            <T>Save checkpoint</T>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={detail.isPending}
+            onClick={() => save(worker)}
+          >
+            {hasCheckpoint ? gt`Update checkpoint` : gt`Save checkpoint`}
           </Button>
         )}
         {canEdit && stopTarget && (stopTarget.kind !== "workflow" || canStopWorkflow) && (
