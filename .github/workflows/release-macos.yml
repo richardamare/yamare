@@ -59,7 +59,7 @@ jobs:
         run: |
           node yamare/sync.mjs verify
           vp run build:desktop:bundle
-          tar -cf "$RUNNER_TEMP/yamare.tar" --exclude='*.map' apps/desktop/dist-electron apps/server/dist
+          bash yamare/archive-bundle.sh "$RUNNER_TEMP/yamare.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-bundles
