@@ -194,6 +194,7 @@ describe("worker tasks", () => {
     const brief = taskBrief({
       title: "Check launch",
       description: "Keep the ticket visible.",
+      workerInstructions: "Do not edit files.",
       requestId: "msg-1",
       instanceId: "local",
       model: "reviewer",
@@ -202,6 +203,16 @@ describe("worker tasks", () => {
     });
     const display = workerRequestDisplay(brief, "msg-1");
     expect(display?.text).toContain("Keep the ticket visible.");
+    expect(display?.text).toContain("Do not edit files.");
+    expect(
+      taskBrief({
+        title: "Continue",
+        description: "Next",
+        isolation: "shared",
+        followup: ThreadId.make("old"),
+        workerInstructions: "Only new workers",
+      }),
+    ).not.toContain("Only new workers");
     expect(display?.text).not.toContain("clientRequestId");
     expect(display?.request.role).toBe("review");
     expect(display?.request.isolation).toBe("worktree");

@@ -277,6 +277,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   agentFeedback: Schema.optionalKey(Schema.Boolean),
   /** Can save and resolve multiple exact worker requests made in one coordinator turn. */
   projectTaskBatches: Schema.optionalKey(Schema.Boolean),
+  /** Remembers project-specific model, instructions and workspace choices for new workers. */
+  projectWorkerPresets: Schema.optionalKey(Schema.Boolean),
   /** Honors the saved `telemetryTier` and serves `server.setTelemetryTier`. */
   telemetryTiers: Schema.optionalKey(Schema.Boolean),
   /** Answers `issues.linkedThreads`, the threads an issue is linked to. */

@@ -974,6 +974,52 @@ describe("ProjectSpaces", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "keeps fresh worker presets scoped, optional for older clients and out of shared context",
+    () =>
+      Effect.gen(function* () {
+        const spaces = yield* ProjectSpaces.ProjectSpaces;
+        yield* createProject(alpha);
+        yield* createProject(beta);
+        const lead = yield* createThread("lead", alpha);
+        const worker = yield* createThread("worker", alpha);
+        const preset = {
+          id: "design",
+          name: "Design",
+          instructions: "VISIBLE-ON-SELECTION",
+          instanceId: ProviderInstanceId.make("configured"),
+          model: "specific",
+          isolation: "worktree" as const,
+        };
+        const input = {
+          projectId: alpha,
+          expectedRevision: 0,
+          ...empty,
+          coordinatorThreadId: lead,
+          workerPresets: [preset],
+        };
+        const valid = Schema.is(ProjectSpaceSaveInput);
+        assert.isTrue(valid(input));
+        assert.isFalse(
+          valid({ ...input, workerPresets: [preset, { ...preset, id: "copy", name: "DESIGN" }] }),
+        );
+        assert.isFalse(
+          valid({ ...input, workerPresets: [{ ...preset, instructions: "x".repeat(4_001) }] }),
+        );
+        yield* spaces.save(input);
+        assert.isUndefined((yield* spaces.get(beta)).workerPresets);
+        assert.deepEqual((yield* spaces.get(alpha)).workerPresets, [preset]);
+        for (const threadId of [lead, worker]) {
+          const { text } = yield* spaces.turnContext({ projectId: alpha, threadId, quote });
+          assert.notInclude(text, preset.instructions);
+        }
+        yield* spaces.save({ ...empty, projectId: alpha, expectedRevision: 1 });
+        assert.deepEqual((yield* spaces.get(alpha)).workerPresets, [preset]);
+        yield* spaces.save({ ...empty, projectId: alpha, expectedRevision: 2, workerPresets: [] });
+        assert.deepEqual((yield* spaces.get(alpha)).workerPresets, []);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("tells each thread the project context and only its own role", () =>
     Effect.gen(function* () {
       const spaces = yield* ProjectSpaces.ProjectSpaces;

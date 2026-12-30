@@ -20,6 +20,7 @@ import { isElectron } from "~/env";
 import { readLocalApi } from "~/localApi";
 import { useProject, useServerConfigs } from "~/state/entities";
 import { EditorDialog } from "./EditorDialog";
+import { WorkerPresetsEditor } from "./WorkerPresetsEditor";
 import { BotEditor, ProjectEditor } from "./ProjectEditor";
 import { useCreateWorkspace, useProjectActions, useProjectSpace } from "./projectSpace";
 import { useWorkspaceAction } from "./useWorkspaceAction";
@@ -236,6 +237,7 @@ function ExistingWorkspace({
     problem,
     close,
   };
+  if (dialog.kind === "presets") return <WorkerPresetsEditor {...common} />;
   if (dialog.kind === "bot") return <BotEditor {...common} threadId={dialog.threadId} />;
   if (dialog.kind === "open" && initial.space.coordinatorThreadId !== null) {
     return (

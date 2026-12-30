@@ -8,6 +8,7 @@ import {
   PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS,
   PROJECT_SPACE_TITLE_MAX_CHARS,
   type ProjectSpaceTask,
+  type ProjectWorkerPreset,
 } from "@t3tools/contracts/projectSpace";
 import { T, useGT } from "gt-react";
 import { GitForkIcon } from "lucide-react";
@@ -17,10 +18,12 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
 import { ModelField, type ModelGroup } from "./ModelField";
+import { WorkerPresetPicker, assignmentText } from "./WorkerPresetPicker";
 import { TaskHeading } from "./TaskHeading";
 
 interface Draft {
   checked: boolean;
+  preset?: ProjectWorkerPreset | undefined;
   title: string;
   description: string;
   model: ModelSelection | null;
@@ -32,6 +35,7 @@ export function BatchForm({
   messageId,
   models,
   suggested,
+  presets,
   busy,
   disabled,
   close,
@@ -42,6 +46,7 @@ export function BatchForm({
   messageId: string;
   models: readonly ModelGroup[];
   suggested: ModelSelection | null;
+  presets?: readonly ProjectWorkerPreset[] | undefined;
   busy: boolean;
   disabled: boolean;
   close: () => void;
@@ -68,7 +73,7 @@ export function BatchForm({
     if (!model) return [];
     const assignment: BatchAssignment = {
       title: draft.title.trim(),
-      description: draft.description.trim(),
+      description: assignmentText(draft.title, draft.description, draft.preset),
       instanceId: model.instanceId,
       model: model.model,
       isolation: draft.isolated ? "worktree" : "shared",
@@ -149,6 +154,17 @@ export function BatchForm({
                       <T>Include task notes</T>
                     </Button>
                   )}
+                  <WorkerPresetPicker
+                    presets={presets}
+                    selected={draft.preset}
+                    pick={(preset) =>
+                      change({
+                        preset,
+                        model: preset ?? suggested,
+                        isolated: preset?.isolation !== "shared",
+                      })
+                    }
+                  />
                   <ModelField
                     entries={models}
                     selection={available(draft.model)}

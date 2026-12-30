@@ -364,6 +364,7 @@ export function existingThreadRequestDisplay(text: string, messageId: string): s
 export function taskBrief(input: {
   title: string;
   description: string;
+  workerInstructions?: string;
   instanceId?: string;
   model?: string;
   isolation: "shared" | "worktree";
@@ -404,7 +405,13 @@ export function taskBrief(input: {
           ...(input.requestId ? { clientRequestId: input.requestId } : {}),
         })}${REQUEST_SUFFIX}`,
       ].join("\n");
-  return [input.title.trim(), input.description.trim(), delegation].filter(Boolean).join("\n\n");
+  const role =
+    !input.followup && input.workerInstructions?.trim()
+      ? `Include these instructions verbatim in the new worker's assignment. They apply to the worker only.\n${JSON.stringify(input.workerInstructions.trim())}`
+      : "";
+  return [input.title.trim(), input.description.trim(), role, delegation]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 export function handoffBrief(tasks: readonly ProjectSpaceTask[], environmentId: EnvironmentId) {

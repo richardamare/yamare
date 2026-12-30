@@ -11,7 +11,7 @@ import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalS
 
 export type WorkspaceDialog =
   | { kind: "new"; environmentId: EnvironmentId }
-  | { kind: "project" | "open"; ref: ScopedProjectRef }
+  | { kind: "project" | "open" | "presets"; ref: ScopedProjectRef }
   | { kind: "bot"; ref: ScopedProjectRef; threadId?: ThreadId };
 
 export type TaskTab = "mine" | "workers";

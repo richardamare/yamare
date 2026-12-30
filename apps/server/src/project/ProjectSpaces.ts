@@ -244,7 +244,7 @@ const make = Effect.gen(function* () {
     }>`
       -- Omit task text and evidence at the storage boundary on the provider path.
       SELECT revision, updated_at AS "updatedAt",
-        CASE WHEN ${contextOnly ? 1 : 0} THEN json_set(content_json, '$.tasks', json('[]'))
+        CASE WHEN ${contextOnly ? 1 : 0} THEN json_set(json_remove(content_json,'$.workerPresets'), '$.tasks', json('[]'))
         ELSE content_json END AS "content"
       FROM yamare_project_spaces WHERE project_id = ${projectId}
     `;
@@ -630,10 +630,12 @@ const make = Effect.gen(function* () {
               threadId: captured.invalid,
               reason: "invalid-worker",
             });
-          // Older clients omit the role field. An explicit empty string clears it.
+          // Older clients can omit these fields. Clear them with an empty string or array.
+          const presets = content.workerPresets ?? stored.content.workerPresets;
           const role = content.coordinatorInstructions ?? stored.content.coordinatorInstructions;
           const values = {
             tasks: captured.tasks,
+            ...(presets === undefined ? {} : { workerPresets: presets }),
             ...(role === undefined ? {} : { coordinatorInstructions: role }),
           };
           const encoded = yield* encodeContent({

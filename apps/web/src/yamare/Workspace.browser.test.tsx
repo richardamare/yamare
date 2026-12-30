@@ -404,6 +404,67 @@ it("reviews private copies and requires the chosen model for each parallel worke
   expect(saved[0]?.description).toBe("Private notes");
 });
 
+it("applies a worker preset to one assignment and blocks an unavailable preset model", async () => {
+  const local = ProviderInstanceId.make("available");
+  const saved = ProviderInstanceId.make("saved");
+  const records = [{ ...task("id", "Audit", "Private note"), status: "To Do" as const }];
+  const preset = {
+    id: "audit",
+    name: "Audit role",
+    instructions: "Cite sources.",
+    instanceId: saved,
+    model: "chosen",
+    isolation: "shared" as const,
+  };
+  const models = [
+    { instanceId: local, displayName: "A", models: [{ slug: "alpha", name: "Alpha" }] },
+    { instanceId: saved, displayName: "B", models: [{ slug: "chosen", name: "Chosen" }] },
+  ];
+  const events: unknown[] = [];
+  const view = (online: boolean) => (
+    <BatchForm
+      entries={records}
+      presets={[preset]}
+      messageId="group"
+      models={online ? models : models.slice(0, 1)}
+      suggested={{ instanceId: local, model: "alpha" }}
+      busy={false}
+      disabled={false}
+      close={() => {}}
+      notice={null}
+      send={(items) => events.push(items[0]?.assignment)}
+    />
+  );
+  await using screen = await render(view(true), { router: false });
+  await userEvent.click(page.getByRole("checkbox", { name: "Audit" }));
+  const setup = page.getByRole("combobox", { name: "Worker preset" });
+  const model = page.getByRole("combobox", { name: "Worker model" });
+  const isolated = page.getByRole("checkbox", { name: "Use a separate Git worktree" });
+  const send = button(/^Send to coordinator/);
+  await userEvent.selectOptions(setup, "audit");
+  await expect.element(model).toHaveValue(JSON.stringify([saved, "chosen"]));
+  await expect.element(isolated).not.toBeChecked();
+  await expect.element(page.getByText("Cite sources.")).toBeVisible();
+  await screen.rerender(view(false));
+  await expect.element(send).toBeDisabled();
+  await expect.element(model).toHaveValue("");
+  await screen.rerender(view(true));
+  await userEvent.selectOptions(setup, "");
+  await expect.element(model).toHaveValue(JSON.stringify([local, "alpha"]));
+  await expect.element(isolated).toBeChecked();
+  await userEvent.selectOptions(setup, "audit");
+  await userEvent.click(send);
+  expect(events).toEqual([
+    {
+      title: "Audit",
+      description: "Cite sources.\n\nAudit",
+      instanceId: saved,
+      model: "chosen",
+      isolation: "shared",
+    },
+  ]);
+});
+
 function openDraft() {
   const initial = {
     projectId: ref.projectId,

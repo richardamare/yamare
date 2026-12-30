@@ -16,6 +16,7 @@ import {
   type ProjectSpaceTask,
   type ProjectTaskDispatch,
   type ProjectTaskTarget,
+  type ProjectWorkerPreset,
 } from "@t3tools/contracts/projectSpace";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
@@ -29,6 +30,7 @@ import { newMessageId, randomUUID } from "~/lib/utils";
 import { useLinkedThread } from "./useLinkedThread";
 import { ModelField, SELECT_STYLE, useModelChoice } from "./ModelField";
 import type { EditorProps, TaskIntent } from "./TaskEditor";
+import { WorkerPresetPicker } from "./WorkerPresetPicker";
 import { BatchForm } from "./BatchForm";
 import { HandoffForm } from "./HandoffForm";
 import { TaskHeading } from "./TaskHeading";
@@ -184,6 +186,7 @@ export function WorkerEditor({
   const { from, worker, review } = intent;
   const delivery = useCoordinatorSend(props, intent.saved ?? space);
   const agent = useModelChoice(project, delivery.shell?.modelSelection);
+  const [preset, setPreset] = useState<ProjectWorkerPreset>();
   const [pickedBot, setPickedBot] = useState<ThreadId | null>(null);
   const previous = worker?.threadId ?? from?.threadId ?? null;
   const target = previous ?? pickedBot;
@@ -244,7 +247,7 @@ export function WorkerEditor({
         ? {
             instanceId: agent.selection.instanceId,
             model: agent.selection.model,
-            isolation: isolated && !review ? "worktree" : "shared",
+            isolation: isolated ? "worktree" : "shared",
           }
         : undefined;
     const kind = review ? "review" : bot ? "assistant" : following ? "followup" : "delegate";
@@ -253,6 +256,7 @@ export function WorkerEditor({
         taskBrief({
           title,
           description,
+          ...(!direct && preset ? { workerInstructions: preset.instructions } : {}),
           requestId,
           environmentId: project.environmentId,
           isolation: requested?.isolation ?? "shared",
@@ -347,9 +351,20 @@ export function WorkerEditor({
           </p>
         )}
         {!direct && (
-          <ModelField {...agent} label={review ? gt`Reviewer model` : gt`Worker model`} />
+          <>
+            <WorkerPresetPicker
+              presets={delivery.base.workerPresets}
+              selected={preset}
+              pick={(next) => {
+                setPreset(next);
+                agent.setPicked(next ?? null);
+                setIsolated(next?.isolation === "worktree");
+              }}
+            />
+            <ModelField {...agent} label={review ? gt`Reviewer model` : gt`Worker model`} />
+          </>
         )}
-        {!review && !direct && (
+        {!direct && (
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -382,6 +397,14 @@ export function WorkerEditor({
                 ? gt`The coordinator will request a worker on the chosen model. Its worktree starts at the last commit.`
                 : gt`The coordinator will request a worker on the chosen model. The worker shares this project folder.`}
       </p>
+      {review && isolated && (
+        <p className="text-xs text-muted-foreground">
+          <T>
+            A separate worktree starts at the last commit. Share the folder to review uncommitted
+            changes.
+          </T>
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -423,6 +446,7 @@ export function BatchEditor({ ids, ...props }: EditorProps & { ids: readonly str
       messageId={delivery.messageId}
       entries={delivery.base.tasks.filter((task) => allowed.has(task.id))}
       models={agent.entries}
+      presets={delivery.base.workerPresets}
       suggested={agent.selection}
       busy={delivery.busy}
       disabled={delivery.disabled}

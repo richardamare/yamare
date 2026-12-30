@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { ProviderInstanceId } from "./providerInstance.ts";
+
 import {
   IsoDateTime,
   MessageId,
@@ -17,6 +19,7 @@ export const PROJECT_SPACE_ASSISTANT_INSTRUCTIONS_MAX_CHARS = 4_000;
 export const PROJECT_SPACE_KNOWLEDGE_MAX_TOTAL_CHARS = 40_000;
 export const PROJECT_SPACE_KNOWLEDGE_MAX_DOCUMENTS = 50;
 export const PROJECT_SPACE_MAX_ASSISTANTS = 20;
+export const PROJECT_SPACE_MAX_WORKER_PRESETS = 30;
 export const PROJECT_SPACE_MAX_TASKS = 500;
 export const PROJECT_SPACE_TITLE_MAX_CHARS = 200;
 export const PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS = 4_000;
@@ -83,6 +86,19 @@ export const ProjectTaskTarget = Schema.Struct({
   isolation: Schema.Literals(["shared", "worktree"]),
 });
 export type ProjectTaskTarget = typeof ProjectTaskTarget.Type;
+
+/** A recipe for a fresh worker. No conversation or automatic trigger is associated with it. */
+export const ProjectWorkerPreset = Schema.Struct({
+  id: ItemId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  instructions: Schema.String.check(
+    Schema.isMaxLength(PROJECT_SPACE_ASSISTANT_INSTRUCTIONS_MAX_CHARS),
+  ),
+  instanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  isolation: ProjectTaskTarget.fields.isolation,
+});
+export type ProjectWorkerPreset = typeof ProjectWorkerPreset.Type;
 
 /** A reference to a user-initiated send. A restart can inspect it, but never replays it. */
 export const ProjectTaskDispatch = Schema.Struct({
@@ -155,6 +171,13 @@ export const ProjectSpaceContent = Schema.Struct({
   /** Applies to whichever conversation currently holds this role. Never injected into workers. */
   coordinatorInstructions: Schema.optional(
     Schema.String.check(Schema.isMaxLength(PROJECT_SPACE_ASSISTANT_INSTRUCTIONS_MAX_CHARS)),
+  ),
+  workerPresets: Schema.optional(
+    Schema.Array(ProjectWorkerPreset).check(
+      Schema.isMaxLength(PROJECT_SPACE_MAX_WORKER_PRESETS),
+      hasUnique((preset) => preset.id, "worker preset id"),
+      hasUnique((preset) => preset.name.toLowerCase(), "worker preset name"),
+    ),
   ),
   assistants: Schema.Array(ProjectSpaceAssistant).check(
     Schema.isMaxLength(PROJECT_SPACE_MAX_ASSISTANTS),

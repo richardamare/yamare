@@ -11,9 +11,13 @@ export const SELECT_STYLE =
 
 const modelKey = ({ instanceId, model }: ModelSelection) => JSON.stringify([instanceId, model]);
 
-export function useModelChoice(ref: ScopedProjectRef, suggested?: ModelSelection | null) {
+export function useModelChoice(
+  ref: ScopedProjectRef,
+  suggested?: ModelSelection | null,
+  initial?: ModelSelection,
+) {
   const { entries, defaultModel } = useProjectModels(ref.environmentId, ref.projectId);
-  const [picked, setPicked] = useState<ModelSelection | null>(null);
+  const [picked, setPicked] = useState<ModelSelection | null>(initial ?? null);
   const choices = entries.flatMap((entry) =>
     entry.models.map(({ slug }) => ({ instanceId: entry.instanceId, model: slug })),
   );

@@ -20,6 +20,7 @@ import {
   PlusIcon,
   RefreshCwIcon,
   Settings2Icon,
+  SlidersHorizontalIcon,
   UserRoundIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -110,6 +111,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   const [views] = useState(() => ({ mine: createTaskListView(), workers: createTaskListView() }));
   const editing = dock.editor?.intent;
   const { canEdit, go } = useProjectActions(dock.ref.environmentId);
+  const { presetsEnabled } = useProjectModels(dock.ref.environmentId, dock.ref.projectId);
   const chooseTab = (tab: TaskTab) => {
     if (dock.tab !== tab || editing) showTaskDock(dock.ref, tab);
     query.refresh();
@@ -223,6 +225,17 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
               </button>
             )}
             <div className="ms-auto" />
+            {!mine && canEdit && !editing && presetsEnabled && (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                aria-label={gt`Worker presets`}
+                onClick={() => showWorkspaceDialog({ kind: "presets", ref: dock.ref })}
+              >
+                <SlidersHorizontalIcon />
+                <T>Presets</T>
+              </Button>
+            )}
             {space.coordinatorThreadId && (
               <Button
                 size="xs"

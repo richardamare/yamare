@@ -25,9 +25,15 @@ Try a first request in the coordinator chat.
 
 ## Give specialists their own conversations
 
-Use **Bots → +**. Choose **Developer**, **Reviewer** or **Researcher** for an editable starting role, or give your bot a custom name and instructions. Select an available model. For example, a release editor could turn verified results into a change summary and flag unverified claims. Its role applies to its own conversation. Ask the coordinator to consult that bot by name to reuse the existing conversation.
+Use **Bots → +**. When the project has an available conversation, **Bot conversation** lets you keep its history and model. Choose **New conversation** for a fresh start. The coordinator and delegated workers have their own roles and cannot be selected here. Choose **Developer**, **Reviewer** or **Researcher** for an editable starting role, or give your bot a custom name and instructions. Select an available model. For example, a release editor could turn verified results into a change summary and flag unverified claims. Its role applies to its own conversation. Ask the coordinator to consult that bot by name to reuse the existing conversation.
 
 A new worker is useful for an isolated assignment or independent review. **Worker tasks** tracks delegated work under the current coordinator. A bot can remain available across many assignments.
+
+### Reuse a worker setup
+
+Use **Tasks → Worker tasks → Presets**. Name a preset, choose **Developer**, **Reviewer** or **Researcher** for a starting point, edit the instructions, choose a model and set the worktree preference. Choose **Save preset**. Use **New preset** in the selector to save another one.
+
+Each assignment with a preset starts a fresh worker. A named bot continues its own conversation. Select a preset on an individual assignment, a review or each checked task in a batch. Check the visible model, instructions and workspace before sending. You can override the model and workspace for a single task. Choose another available model explicitly if the saved one is offline. The coordinator and the selected worker see the role text. The other presets stay in the project.
 
 ## Delegate, follow up and review
 

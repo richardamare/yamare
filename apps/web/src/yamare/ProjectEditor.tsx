@@ -25,6 +25,7 @@ import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { useUiStateStore } from "~/uiStateStore";
+import { RoleStarters } from "./RoleStarters";
 import { EditorDialog } from "./EditorDialog";
 import { sameBot, sameProjectSettings } from "./editorSnapshot";
 import { KnowledgeEditor, validKnowledge } from "./KnowledgeEditor";
@@ -43,6 +44,18 @@ function useFocusProject(project: ScopedProjectRef) {
     if (group) useUiStateStore.getState().setSidebarProjectScopeKeys([group.projectKey]);
     followProjectTasks(project);
   };
+}
+
+function useRoleConversations(project: ScopedProjectRef, space: EditorProps["space"]) {
+  return useQuietThreadShells().filter(
+    (thread) =>
+      thread.environmentId === project.environmentId &&
+      thread.projectId === project.projectId &&
+      !thread.archivedAt &&
+      thread.lineage.relationshipToParent !== "subagent" &&
+      !thread.delegatedFrom &&
+      !space.assistants.some(({ threadId }) => thread.id === threadId),
+  );
 }
 
 function SaveError({ error, stale }: { error: string | null; stale: boolean }) {
@@ -98,15 +111,7 @@ export function ProjectEditor({
     instructions !== base.instructions ||
     role !== (base.coordinatorInstructions ?? "") ||
     (coordinator === "new" && model.picked);
-  const threads = useQuietThreadShells().filter(
-    (thread) =>
-      thread.environmentId === project.environmentId &&
-      thread.projectId === project.projectId &&
-      !thread.archivedAt &&
-      thread.lineage.relationshipToParent !== "subagent" &&
-      !thread.delegatedFrom &&
-      !space.assistants.some(({ threadId }) => thread.id === threadId),
-  );
+  const threads = useRoleConversations(project, space);
   const creating = coordinator === "new" && model.selection !== null;
   const missingReplacement = coordinator === "new" && !creating && !!base.coordinatorThreadId;
   const busy = operation.busy || reading;
@@ -304,6 +309,11 @@ export function BotEditor({
   const focusProject = useFocusProject(project);
   const [base] = useState(space);
   const current = base.assistants.find((item) => item.threadId === threadId);
+  const choices = useRoleConversations(project, space).filter(
+    (thread) => thread.id !== space.coordinatorThreadId,
+  );
+  const [chosenThread, setChosenThread] = useState<ThreadId | null>(null);
+  const linked = choices.find((thread) => thread.id === chosenThread);
   const [name, setName] = useState(current?.name ?? "");
   const [instructions, setInstructions] = useState(current?.instructions ?? "");
   const initialColor =
@@ -311,8 +321,9 @@ export function BotEditor({
   const [color, setColor] = useState(initialColor);
   const [confirming, setConfirming] = useState(false);
   const model = useModelChoice(project);
-  const stale = !sameBot(base, space, threadId);
+  const stale = !sameBot(base, space, threadId) || (!!chosenThread && !linked);
   const dirty =
+    !!chosenThread ||
     color !== initialColor ||
     name !== (current?.name ?? "") ||
     instructions !== (current?.instructions ?? "") ||
@@ -335,6 +346,15 @@ export function BotEditor({
         ),
       });
       close();
+    } else if (chosenThread) {
+      if (!linked) return;
+      await actions.update(space, {
+        ...space,
+        assistants: [...space.assistants, bot(chosenThread)],
+      });
+      focusProject();
+      close();
+      await actions.go(chosenThread);
     } else if (model.selection) {
       const id = await actions.createConversation(
         space,
@@ -392,40 +412,44 @@ export function BotEditor({
               </Button>
             ))}
           </div>
-          {!current && <ModelField {...model} label={gt`Model`} />}
+          {!current && (choices.length > 0 || chosenThread) && (
+            <label className="grid min-w-0 gap-1.5 text-sm font-medium">
+              <T>Bot conversation</T>
+              <select
+                className={SELECT_STYLE}
+                value={chosenThread ?? ""}
+                aria-label={gt`Bot conversation`}
+                onChange={(event) => {
+                  const chosen = choices.find((thread) => thread.id === event.target.value);
+                  setChosenThread(chosen?.id ?? null);
+                  if (chosen && !name.trim()) setName(chosen.title.slice(0, 100));
+                }}
+              >
+                <option value="">{gt`New conversation`}</option>
+                {chosenThread && !linked && (
+                  <option value={chosenThread}>{gt`Conversation unavailable`}</option>
+                )}
+                {choices.map((thread) => (
+                  <option key={thread.id} value={thread.id}>
+                    {thread.title} · {thread.modelSelection.model}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {linked && (
+            <p className="text-xs text-muted-foreground">
+              <T>This bot keeps the selected conversation’s model and history.</T>
+            </p>
+          )}
+          {!current && !chosenThread && <ModelField {...model} label={gt`Model`} />}
           {!current && !instructions.trim() && (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="me-1 text-xs text-muted-foreground">
-                <T>Start from a role</T>
-              </span>
-              {[
-                {
-                  label: gt`Developer`,
-                  role: gt`Implement the requested change. Keep the scope narrow, run focused checks and report what changed, what passed and what remains uncertain.`,
-                },
-                {
-                  label: gt`Reviewer`,
-                  role: gt`Review the requested work independently. Leave files unchanged. Verify the claims and report concrete findings with evidence and any remaining gaps.`,
-                },
-                {
-                  label: gt`Researcher`,
-                  role: gt`Research the question using the available sources. Leave files unchanged. Separate facts from assumptions, cite the evidence and identify the next decision.`,
-                },
-              ].map(({ label, role }) => (
-                <Button
-                  key={label}
-                  type="button"
-                  size="xs-pill"
-                  variant="outline"
-                  onClick={() => {
-                    if (!name.trim()) setName(label);
-                    setInstructions(role);
-                  }}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
+            <RoleStarters
+              choose={(label, role) => {
+                if (!name.trim()) setName(label);
+                setInstructions(role);
+              }}
+            />
           )}
           <label className="grid gap-1.5 text-sm font-medium">
             <T>Bot instructions</T>
@@ -476,7 +500,7 @@ export function BotEditor({
         {!confirming && actions.canEdit && (
           <Button
             type="button"
-            disabled={disabled || !name.trim() || full || (!current && !model.selection)}
+            disabled={disabled || !name.trim() || full || (!current && !linked && !model.selection)}
             onClick={() => void operation.run(save)}
           >
             {current ? gt`Save changes` : gt`Create bot`}

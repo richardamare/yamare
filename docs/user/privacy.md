@@ -10,7 +10,7 @@ Treat the data directory as private. It can contain conversation text, attachmen
 
 ## What agents receive
 
-The project instructions and knowledge you save can be sent to the providers running conversations and delegated work in that project. A named assistant also receives its own instructions. A provider can retain earlier messages even after you remove a document. Keep passwords, private keys and unrelated confidential material out of these fields.
+The project instructions and knowledge you save can be sent to the providers running conversations and delegated work in that project. The coordinator receives its own instructions and the directory of named bots. Each bot also receives its own instructions. A worker preset is included in the delegation brief only when you select it. The coordinator sees that brief and can pass it on to the worker. A provider can retain earlier messages even after you remove a document. Keep passwords, private keys and unrelated confidential material out of these fields.
 
 Personal task notes stay in the environment until you choose to send them. Review a delegation or handoff before sending it. The recipient may be a different provider. Agents can use tools and read or change files according to the permissions of their running session. A Git worktree separates file edits. It is not a security sandbox.
 

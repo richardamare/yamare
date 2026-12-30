@@ -117,6 +117,7 @@ export function useProjectModels(
     providers,
     defaultModel,
     batchEnabled: config?.environment.capabilities.projectTaskBatches === true,
+    presetsEnabled: config?.environment.capabilities.projectWorkerPresets === true,
   };
 }
 
@@ -193,6 +194,7 @@ export function useProjectActions(environmentId: EnvironmentId) {
       knowledge,
       coordinatorThreadId,
       coordinatorInstructions,
+      workerPresets,
       assistants,
       tasks,
     } = content;
@@ -206,6 +208,7 @@ export function useProjectActions(environmentId: EnvironmentId) {
         knowledge,
         coordinatorThreadId,
         coordinatorInstructions,
+        workerPresets,
         assistants,
         tasks,
       },
