@@ -521,7 +521,13 @@ describe("ProjectSpaces", () => {
             messageId: MessageId.make("message"),
             requestedAt: at,
             delivered: false,
-            requested: { ...model, isolation: "worktree" },
+            requested: {
+              ...model,
+              isolation: "worktree",
+              ...(batchIndex === 2
+                ? { runtimeMode: "approval-required", interactionMode: "plan" }
+                : {}),
+            },
           },
         });
         const leadSpace = {
@@ -547,6 +553,24 @@ describe("ProjectSpaces", () => {
             ...patch,
           });
         assert.isNull(yield* check({}));
+        assert.isString(yield* check({ key: "message-w2" }));
+        assert.isString(
+          yield* check({ key: "message-w2", runtimeMode: "full-access", interactionMode: "plan" }),
+        );
+        assert.isString(
+          yield* check({
+            key: "message-w2",
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+          }),
+        );
+        assert.isNull(
+          yield* check({
+            key: "message-w2",
+            runtimeMode: "approval-required",
+            interactionMode: "plan",
+          }),
+        );
         assert.isString(yield* check({ key: undefined }));
         assert.isString(yield* check({ key: "message-w11" }));
         assert.isString(yield* check({ isolation: "shared" }));
@@ -576,6 +600,14 @@ describe("ProjectSpaces", () => {
         VALUES (${next}, ${lead}, 2, 'claudeAgent', 'running', ${at}, '{}')`;
         assert.isNull(yield* check({ runId: next, key: "unrelated" }));
         assert.isNull(yield* check({ runId: next }));
+        assert.isString(
+          yield* check({
+            key: "message-w2",
+            runId: next,
+            runtimeMode: "auto",
+            interactionMode: "plan",
+          }),
+        );
         assert.isString(yield* check({ runId: next, model: null }));
         for (const index of [1, 2, 3, 4]) {
           const child = yield* createThread(`child-${index}`, alpha, {
@@ -1117,6 +1149,8 @@ describe("ProjectSpaces", () => {
           id: "design",
           name: "Design",
           instructions: "VISIBLE-ON-SELECTION",
+          runtimeMode: "approval-required" as const,
+          interactionMode: "plan" as const,
           instanceId: ProviderInstanceId.make("configured"),
           model: "specific",
           isolation: "worktree" as const,
@@ -1130,6 +1164,10 @@ describe("ProjectSpaces", () => {
         };
         const valid = Schema.is(ProjectSpaceSaveInput);
         assert.isTrue(valid(input));
+        assert.isFalse(valid({ ...input, workerPresets: [{ ...preset, runtimeMode: "unknown" }] }));
+        assert.isFalse(
+          valid({ ...input, workerPresets: [{ ...preset, interactionMode: "unknown" }] }),
+        );
         assert.isFalse(
           valid({ ...input, workerPresets: [preset, { ...preset, id: "copy", name: "DESIGN" }] }),
         );

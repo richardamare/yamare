@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { ProviderInstanceId } from "./providerInstance.ts";
 import { OrchestrationV2TurnItemStatus } from "./orchestrationV2.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
 
 import {
   IsoDateTime,
@@ -81,15 +82,24 @@ export function projectBatchRequestId(messageId: string, index: number) {
   return `${messageId}-w${index}`;
 }
 
+// Omitted fields keep the native delegation defaults. A worker can always request a
+// narrower mode, never one more permissive than the coordinator.
+const workerModes = {
+  runtimeMode: Schema.optional(RuntimeMode),
+  interactionMode: Schema.optional(Schema.Literal("plan")),
+};
 export const ProjectTaskTarget = Schema.Struct({
+  ...workerModes,
   instanceId: TrimmedNonEmptyString,
   model: TrimmedNonEmptyString,
   isolation: Schema.Literals(["shared", "worktree"]),
 });
 export type ProjectTaskTarget = typeof ProjectTaskTarget.Type;
+export type WorkerModes = Pick<ProjectTaskTarget, "runtimeMode" | "interactionMode">;
 
 /** A recipe for a fresh worker. No conversation or automatic trigger is associated with it. */
 export const ProjectWorkerPreset = Schema.Struct({
+  ...workerModes,
   id: ItemId,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
   instructions: Schema.String.check(

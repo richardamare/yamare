@@ -11,24 +11,75 @@ export const SELECT_STYLE =
 
 const modelKey = ({ instanceId, model }: ModelSelection) => JSON.stringify([instanceId, model]);
 
+export function availableModel(
+  entries: readonly ModelGroup[],
+  selection: ModelSelection | null | undefined,
+) {
+  return selection &&
+    entries.some(
+      (entry) =>
+        entry.instanceId === selection.instanceId &&
+        entry.models.some(({ slug }) => slug === selection.model),
+    )
+    ? selection
+    : null;
+}
+
+function formatModelLabel(provider: string, name: string) {
+  return name.startsWith(provider + " ") ? name : `${provider} · ${name}`;
+}
+export function modelLabel(entries: readonly ModelGroup[], selection: ModelSelection) {
+  const entry = entries.find((item) => item.instanceId === selection.instanceId);
+  const provider = entry?.displayName ?? selection.instanceId;
+  const name = entry?.models.find(({ slug }) => selection.model === slug)?.name ?? selection.model;
+  return formatModelLabel(provider, name);
+}
+
+// An explicit pick, a saved preset and the coordinator all name a particular account.
+// Losing the account must never silently select the first remaining provider.
+export function resolveRoleModel(
+  entries: readonly ModelGroup[],
+  preferred: ModelSelection | null | undefined,
+  projectDefault: ModelSelection | null | undefined,
+) {
+  if (preferred !== undefined) {
+    const option = availableModel(entries, preferred);
+    // A coordinator's provider-specific options belong to that thread alone.
+    return option ? { instanceId: option.instanceId, model: option.model } : null;
+  }
+  const first = entries.find((entry) => entry.models.length);
+  const model = first?.models[0];
+  return (
+    availableModel(entries, projectDefault) ??
+    (first && model ? { instanceId: first.instanceId, model: model.slug } : null)
+  );
+}
+
 export function useModelChoice(
   ref: ScopedProjectRef,
   suggested?: ModelSelection | null,
   initial?: ModelSelection,
 ) {
-  const { entries, defaultModel } = useProjectModels(ref.environmentId, ref.projectId);
-  const [picked, setPicked] = useState<ModelSelection | null>(initial ?? null);
-  const choices = entries.flatMap((entry) =>
-    entry.models.map(({ slug }) => ({ instanceId: entry.instanceId, model: slug })),
+  const { entries, defaultModel, modesEnabled, policy } = useProjectModels(
+    ref.environmentId,
+    ref.projectId,
   );
-  const selection =
-    (picked ? [picked] : [suggested, defaultModel, choices[0]]).find(
-      (item) => item && choices.some((option) => modelKey(option) === modelKey(item)),
-    ) ?? null;
-  return { entries, selection, setPicked, picked: picked !== null };
+  const [picked, setPicked] = useState<ModelSelection | null>(initial ?? null);
+  const preferred = picked ?? suggested;
+  const selection = resolveRoleModel(entries, preferred, defaultModel);
+  return {
+    entries,
+    selection,
+    setPicked,
+    picked: picked !== null,
+    modesEnabled,
+    policy,
+    unavailable: selection ? null : preferred,
+  };
 }
 
 export type ModelGroup = Pick<ProviderInstanceEntry, "instanceId" | "displayName"> & {
+  readonly snapshot?: Pick<ProviderInstanceEntry["snapshot"], "supportedRuntimeModes">;
   readonly models: ReadonlyArray<Pick<ProviderInstanceEntry["models"][number], "name" | "slug">>;
 };
 
@@ -37,11 +88,13 @@ export function ModelField({
   selection,
   setPicked,
   label,
+  unavailable,
 }: {
   entries: readonly ModelGroup[];
   selection: ModelSelection | null;
   setPicked: (value: ModelSelection) => void;
   label: string;
+  unavailable?: ModelSelection | null | undefined;
 }) {
   const gt = useGT();
   return (
@@ -72,12 +125,17 @@ export function ModelField({
           <optgroup key={entry.instanceId} label={entry.displayName}>
             {entry.models.map(({ slug, name }) => (
               <option key={slug} value={modelKey({ instanceId: entry.instanceId, model: slug })}>
-                {entry.displayName} · {name}
+                {formatModelLabel(entry.displayName, name)}
               </option>
             ))}
           </optgroup>
         ))}
       </select>
+      {unavailable && !selection && (
+        <span className="text-xs font-normal text-muted-foreground wrap-anywhere">
+          {gt`${{ model: modelLabel(entries, unavailable) }} is unavailable. Reconnect it or choose another model.`}
+        </span>
+      )}
       {!selection && entries.every((entry) => !entry.models.length) && (
         <span className="text-xs font-normal text-muted-foreground">
           <T>Connect an agent in Settings to start a conversation.</T>

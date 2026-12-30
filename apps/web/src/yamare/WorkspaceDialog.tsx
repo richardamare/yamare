@@ -17,10 +17,13 @@ import {
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { isElectron } from "~/env";
+import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { readThreadShells } from "~/state/entities";
+import { lastRegularThread } from "./botThreads";
 import { readLocalApi } from "~/localApi";
 import { useProject, useServerConfigs } from "~/state/entities";
 import { EditorDialog } from "./EditorDialog";
-import { WorkerPresetsEditor } from "./WorkerPresetsEditor";
+import { AgentSettings } from "./AgentSettings";
 import { BotEditor, ProjectEditor } from "./ProjectEditor";
 import { useCreateWorkspace, useProjectActions, useProjectSpace } from "./projectSpace";
 import { useWorkspaceAction } from "./useWorkspaceAction";
@@ -70,7 +73,11 @@ function NewWorkspace({
   const submit = async () => {
     if (!allow) return;
     const project = await create(name.trim(), existing ? path : null);
-    showWorkspaceDialog({ kind: "project", ref: scopeProjectRef(environmentId, project.id) });
+    showWorkspaceDialog({
+      kind: "project",
+      setup: "start",
+      ref: scopeProjectRef(environmentId, project.id),
+    });
   };
   return (
     <EditorDialog close={close} busy={operation.busy} dirty={!!name || !!path}>
@@ -79,7 +86,7 @@ function NewWorkspace({
           <T>New project</T>
         </DialogTitle>
         <DialogDescription>
-          <T>Choose where your project lives. Next, set up its coordinator and shared context.</T>
+          <T>Choose where your project lives.</T>
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -237,19 +244,31 @@ function ExistingWorkspace({
     problem,
     close,
   };
-  if (dialog.kind === "presets") return <WorkerPresetsEditor {...common} />;
+  if (dialog.kind === "agents") return <AgentSettings {...common} />;
   if (dialog.kind === "bot") return <BotEditor {...common} threadId={dialog.threadId} />;
-  if (dialog.kind === "open" && initial.space.coordinatorThreadId !== null) {
+  if (dialog.kind === "open") {
+    const threadId =
+      initial.space.coordinatorThreadId ??
+      lastRegularThread(dialog.ref, initial.space.assistants, readThreadShells());
     return (
       <EditorDialog close={close} busy={operation.busy}>
-        <OpenConversation project={dialog.ref} id={initial.space.coordinatorThreadId} />
+        <OpenConversation project={dialog.ref} id={threadId} />
       </EditorDialog>
     );
   }
-  return <ProjectEditor {...common} reading={reading} setReading={setReading} />;
+  return (
+    <ProjectEditor
+      {...common}
+      reading={reading}
+      setReading={setReading}
+      setup={dialog.kind === "project" ? dialog.setup : undefined}
+      suggestedCoordinator={dialog.kind === "project" ? dialog.suggestedCoordinator : undefined}
+    />
+  );
 }
 
-function OpenConversation({ project, id }: { project: ScopedProjectRef; id: ThreadId }) {
+function OpenConversation({ project, id }: { project: ScopedProjectRef; id: ThreadId | null }) {
+  const openDraft = useNewThreadHandler();
   const { go } = useProjectActions(project.environmentId);
   const started = useRef(false);
   const operation = useWorkspaceAction();
@@ -258,14 +277,15 @@ function OpenConversation({ project, id }: { project: ScopedProjectRef; id: Thre
     if (started.current) return;
     started.current = true;
     void operation.run(async () => {
-      await go(id);
+      if (id) await go(id);
+      else await openDraft(project, { environmentSelection: "manual" });
       close();
     });
-  }, [go, id, operation]);
+  }, [go, id, operation, openDraft, project]);
   return (
     <DialogHeader>
       <DialogTitle>
-        <T>Coordinator</T>
+        <T>Opening project…</T>
       </DialogTitle>
       {operation.error && <DialogDescription>{operation.error}</DialogDescription>}
     </DialogHeader>

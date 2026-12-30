@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 const testState = vi.hoisted(() => {
   type ProjectFile = { readonly defaultThreadEnvMode?: "local" | "worktree" } | null;
@@ -63,6 +64,7 @@ const testState = vi.hoisted(() => {
     setDraftThreadContext: vi.fn(),
     setLogicalProjectDraftThreadId: vi.fn(),
     setModelSelection: vi.fn(),
+    setRuntimeMode: vi.fn(),
     setPrompt: vi.fn(),
   };
 
@@ -139,6 +141,7 @@ const testState = vi.hoisted(() => {
       draftStore.setPrompt.mockClear();
       draftStore.applyStickyState.mockClear();
       draftStore.setModelSelection.mockClear();
+      draftStore.setRuntimeMode.mockClear();
       projectFileRead = new Promise<ProjectFile>((resolve) => {
         completeProjectFileRead = resolve;
       });
@@ -298,6 +301,31 @@ describe.each([
     },
   ],
 ])("useNewThreadHandler with a %s draft", (_, draft) => {
+  it("starts a regular project thread with the selected model and permissions before navigation", async () => {
+    testState.reset(draft);
+    const ref = { environmentId: "environment-ssh", projectId: "project-remote" } as never;
+    const modelSelection = {
+      instanceId: ProviderInstanceId.make("selected-account"),
+      model: "chosen",
+    };
+    const opened = await useNewThreadHandler()(ref, {
+      environmentSelection: "manual",
+      initialSettings: { modelSelection, runtimeMode: "approval-required" },
+    });
+    const store = testState.draftStore;
+    expect(store.setDraftThreadContext).toHaveBeenCalledWith(opened?.draftId, {
+      runtimeMode: "approval-required",
+    });
+    expect(store.setRuntimeMode).toHaveBeenCalledWith(opened?.draftId, "approval-required");
+    expect(store.setModelSelection).toHaveBeenCalledWith(opened?.draftId, modelSelection, {
+      explicit: true,
+      replaceOptions: true,
+    });
+    expect(store.setRuntimeMode.mock.invocationCallOrder[0]).toBeLessThan(
+      testState.router.navigate.mock.invocationCallOrder[0]!,
+    );
+    expect(store.setPrompt).not.toHaveBeenCalled();
+  });
   it("pins a checkout draft to its initiating environment before navigation", async () => {
     testState.reset(draft);
     const projectRef = { environmentId: "environment-ssh", projectId: "project-remote" } as never;

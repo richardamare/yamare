@@ -11,7 +11,13 @@ import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalS
 
 export type WorkspaceDialog =
   | { kind: "new"; environmentId: EnvironmentId }
-  | { kind: "project" | "open" | "presets"; ref: ScopedProjectRef }
+  | { kind: "open" | "agents"; ref: ScopedProjectRef }
+  | {
+      kind: "project";
+      ref: ScopedProjectRef;
+      setup?: "start" | "choose";
+      suggestedCoordinator?: ThreadId;
+    }
   | { kind: "bot"; ref: ScopedProjectRef; threadId?: ThreadId };
 
 export type TaskTab = "mine" | "workers";
@@ -44,14 +50,11 @@ export function showWorkspaceDialog(dialog: WorkspaceDialog | null) {
 
 const dockPreference = Schema.Literals(["workers", "mine", "all-mine", "all-workers", "closed"]);
 const preferenceKey = "yamare:task-dock:v1";
+const hasRoomForDock = () => window.matchMedia("(min-width: 64rem)").matches;
 
 export function restoreTaskDock(ref: ScopedProjectRef) {
-  const tab = readLocalStorageValue(preferenceKey, "workers", dockPreference);
-  if (
-    !useWorkspace.getState().dock &&
-    tab !== "closed" &&
-    window.matchMedia("(min-width: 64rem)").matches
-  ) {
+  const tab = readLocalStorageValue(preferenceKey, "closed", dockPreference);
+  if (!useWorkspace.getState().dock && tab !== "closed" && hasRoomForDock()) {
     const all = tab === "all-mine" || tab === "all-workers";
     useWorkspace.setState({
       dock: {
@@ -66,36 +69,43 @@ export function restoreTaskDock(ref: ScopedProjectRef) {
 function applyDock(dock: TaskDockState | null) {
   useWorkspace.setState({ dock, discardQuestion: null, saving: false });
   const preference = !dock ? "closed" : dock.all ? (`all-${dock.tab}` as const) : dock.tab;
-  writeLocalStorageValue(preferenceKey, preference, "workers", dockPreference);
+  writeLocalStorageValue(preferenceKey, preference, "closed", dockPreference);
 }
 
 // A project change can come from the sidebar, history or a deep link while a
 // task is open. Keep the form mounted until the owner agrees to discard it.
 let editorId = 0;
 let confirming = false;
-function requestDock(next: TaskDockState | null, after?: () => void) {
+function requestDock(next: TaskDockState | null, after?: () => void | Promise<void>) {
   const { dock, discardQuestion, saving } = useWorkspace.getState();
   if (saving || confirming) return;
   function proceed() {
     applyDock(next);
-    after?.();
+    return after?.();
   }
-  if (!discardQuestion) {
-    proceed();
-    return;
-  }
+  if (!discardQuestion) return proceed();
   const decision = requestConfirmDialog(discardQuestion, { variant: "destructive" }, window);
   if (!decision) return;
   confirming = true;
-  void decision.then((accepted) => {
+  return decision.then((accepted) => {
     confirming = false;
     const current = useWorkspace.getState();
-    if (accepted && !current.saving && current.dock === dock) proceed();
+    if (accepted && !current.saving && current.dock === dock) return proceed();
   });
 }
 
 export function showTaskDock(ref: ScopedProjectRef | null, tab: TaskTab = "workers") {
   requestDock(ref && { ref, tab });
+}
+
+/** A narrow task panel covers the chat. Wait for any draft confirmation before navigating. */
+export function revealWorkspaceChat(open: () => void | Promise<void>, project?: ScopedProjectRef) {
+  const { dock } = useWorkspace.getState();
+  if (dock && !hasRoomForDock()) return requestDock(null, open);
+  if (dock && project && (dock.all || scopedProjectKey(project) !== scopedProjectKey(dock.ref))) {
+    return requestDock({ ref: project, tab: dock.tab }, open);
+  }
+  return open();
 }
 
 export function showAllTasks(ref: ScopedProjectRef, tab: TaskTab, after?: () => void) {
@@ -118,7 +128,7 @@ export function openIndexedTask(
   const task = taskId === undefined ? undefined : space.tasks.find((item) => item.id === taskId);
   if (taskId !== undefined && !task) return false;
   if (!task && owner.tab === "workers" && !space.coordinatorThreadId) {
-    showWorkspaceDialog({ kind: "project", ref });
+    showWorkspaceDialog({ kind: "project", ref, setup: "choose" });
     return true;
   }
   applyDock({
@@ -140,12 +150,22 @@ export function followProjectTasks(ref: ScopedProjectRef) {
     showTaskDock(ref, dock.tab);
 }
 
-export function startDelegation(ref: ScopedProjectRef, initial: ProjectSpace) {
+export type AssignmentChoice = { kind: "bot"; threadId: ThreadId } | { kind: "preset"; id: string };
+
+export function startDelegation(
+  ref: ScopedProjectRef,
+  initial: ProjectSpace,
+  choice?: AssignmentChoice,
+) {
   if (initial.projectId !== ref.projectId || !initial.coordinatorThreadId) return;
   requestDock({
     ref,
     tab: "workers",
-    editor: { id: ++editorId, intent: { kind: "workers" }, initial },
+    editor: {
+      id: ++editorId,
+      intent: { kind: "workers", ...(choice && { choice, saved: initial }) },
+      initial,
+    },
   });
 }
 
@@ -181,12 +201,8 @@ export function beginTaskSave() {
 }
 
 export function selectWorkspace(ref: ScopedProjectRef, select: () => void) {
-  const { dock } = useWorkspace.getState();
-  const open = () => {
+  void revealWorkspaceChat(() => {
     select();
     showWorkspaceDialog({ kind: "open", ref });
-  };
-  if (dock && (dock.all || scopedProjectKey(ref) !== scopedProjectKey(dock.ref)))
-    requestDock({ ref, tab: dock.tab }, open);
-  else open();
+  }, ref);
 }

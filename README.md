@@ -6,9 +6,9 @@ Run a project from one ongoing conversation. Give the coordinator shared instruc
 
 ## Start a project
 
-1. Create a new project or choose an existing folder. Select a model for your coordinator, or set it up later.
-2. Add project instructions and reference material. Use **Bots** for ongoing conversations with specialists.
-3. Open **Tasks**. **My tasks** keeps your notes and decisions. Choose **Delegate…** to send selected tasks to parallel workers. Under **Worker tasks**, use **Presets** to save a model, instructions and workspace for a recurring role.
+1. Create a project or choose an existing folder. Choose **Start a regular chat**, or create a coordinator to bring decisions and results together in one place.
+2. Ask for subagents directly in chat. You can make an existing conversation the coordinator with **Set up coordinator → Use this thread**.
+3. Open **Tasks** to track work. **Delegate…** sends selected tasks to parallel workers. For recurring roles, **Bots and workers** lets you keep a specialist’s chat or save a preset for a fresh worker each time.
 4. Choose **Track workers…** to save assignments from chat. Use **Check in** for a status report. Request an independent review and read the evidence before marking a task **Done**. Use **Prepare handoff** to share selected records with another coordinator.
 5. Select **All projects** to see tasks from several projects together. Open a row to return to its project or worker conversation.
 

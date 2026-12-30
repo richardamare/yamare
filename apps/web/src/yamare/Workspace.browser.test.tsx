@@ -1,17 +1,23 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, NodeId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProjectSpaceTask } from "@t3tools/contracts/projectSpace";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { useState } from "react";
 
 import "~/index.css";
 import { DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { ConfirmDialogHost } from "~/components/ConfirmDialogHost";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { act, render } from "../../test/render";
 import { beginConversationLaunch } from "./conversationLaunch";
 import { EditorDialog } from "./EditorDialog";
-import { sameBot, sameProjectSettings } from "./editorSnapshot";
+import { sameBot, sameProjectSettings, sameWorkerPreset } from "./editorSnapshot";
+import { resolveRoleModel, modelLabel } from "./ModelField";
+import { AssigneeField } from "./WorkerPresetPicker";
+import { workerPermissions, workerModesAvailable } from "./WorkerAccess";
+import { hasUnsavedSettings, writeRolePermissions } from "./roleSettings";
 import { BatchForm } from "./BatchForm";
 import { CaptureForm } from "./CaptureWorkers";
 import { HandoffForm } from "./HandoffForm";
@@ -21,6 +27,7 @@ import {
   followProjectTasks,
   markTaskEdited,
   openIndexedTask,
+  revealWorkspaceChat,
   selectWorkspace,
   setTaskEditor,
   showAllTasks,
@@ -28,6 +35,7 @@ import {
   showWorkspaceDialog,
   startDelegation,
   useWorkspace,
+  type AssignmentChoice,
 } from "./workspace";
 
 const ref = scopeProjectRef(EnvironmentId.make("desk"), ProjectId.make("project"));
@@ -106,6 +114,31 @@ it("allows unrelated updates while preserving conflicts in project settings and 
     }),
   ).toBe(false);
   expect(sameBot(base, changed, assistant.threadId)).toBe(true);
+  const preset = {
+    id: "audit",
+    name: "Guide",
+    instructions: "Scope",
+    instanceId: ProviderInstanceId.make("account"),
+    model: "review",
+    isolation: "shared" as const,
+  };
+  const withRole = { ...base, workerPresets: [preset] };
+  expect(sameWorkerPreset(withRole, { ...changed, workerPresets: [preset] }, preset.id)).toBe(true);
+  expect(sameWorkerPreset(withRole, changed, preset.id)).toBe(false);
+  expect(
+    sameWorkerPreset(
+      withRole,
+      { ...changed, workerPresets: [{ ...preset, runtimeMode: "approval-required" }] },
+      preset.id,
+    ),
+  ).toBe(false);
+  expect(
+    sameWorkerPreset(
+      withRole,
+      { ...changed, workerPresets: [{ ...preset, instructions: "New" }] },
+      preset.id,
+    ),
+  ).toBe(false);
   expect(sameBot(base, { ...changed, assistants: [] }, assistant.threadId)).toBe(false);
   expect(
     sameBot(
@@ -197,6 +230,18 @@ it("reuses incomplete launches only for the same project, revision, role and sel
   const done = start();
   expect(done.threadId).not.toBe(a.threadId);
   done.finish();
+  const full = beginConversationLaunch(ref, 7, "assistant", "Guide", model, "full-access");
+  const supervised = beginConversationLaunch(
+    ref,
+    7,
+    "assistant",
+    "Guide",
+    model,
+    "approval-required",
+  );
+  expect(full.threadId).not.toBe(supervised.threadId);
+  full.finish();
+  supervised.finish();
 });
 
 it("searches completed evidence and scopes an action to the matching rows", async () => {
@@ -506,7 +551,14 @@ it("routes the overview to the chosen computer and ignores late loads after leav
   showTaskDock(null);
 });
 
+async function setViewport(width: number) {
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(width, 800);
+  return { [Symbol.asyncDispose]: () => page.viewport(previous.width, previous.height) };
+}
+
 it("keeps a task draft scoped to its project until discard is confirmed", async () => {
+  await using _wide = await setViewport(1280);
   await using _screen = await render(<ConfirmDialogHost />, { router: false });
   const other = scopeProjectRef(EnvironmentId.make("remote"), ref.projectId);
   const { dock } = openDraft();
@@ -533,6 +585,34 @@ it("keeps a task draft scoped to its project until discard is confirmed", async 
   showTaskDock(null);
 });
 
+it("reveals the requested chat on narrow screens only after the user releases the task draft", async () => {
+  await using _narrow = await setViewport(884);
+  await using _screen = await render(<ConfirmDialogHost />, { router: false });
+  const { dock } = openDraft();
+  markTaskEdited(dock, "Discard unsaved task changes?");
+  let opened = 0;
+  const open = () => {
+    opened++;
+  };
+  await act(() => {
+    void revealWorkspaceChat(open);
+  });
+  await userEvent.click(button("Cancel"));
+  expect(opened).toBe(0);
+  expect(useWorkspace.getState().dock).toBe(dock);
+  await act(() => {
+    void revealWorkspaceChat(open);
+  });
+  await userEvent.click(button("Confirm"));
+  expect(opened).toBe(1);
+  expect(useWorkspace.getState().dock).toBeNull();
+  showTaskDock(ref);
+  selectWorkspace(ref, open);
+  expect(opened).toBe(2);
+  expect(useWorkspace.getState().dock).toBeNull();
+  showWorkspaceDialog(null);
+});
+
 it("keeps navigation and late saves from closing another project's form", () => {
   const other = scopeProjectRef(ref.environmentId, ProjectId.make("other"));
   const { dock, initial } = openDraft();
@@ -550,4 +630,191 @@ it("keeps navigation and late saves from closing another project's form", () => 
   showTaskDock(null);
   followProjectTasks(ref);
   expect(useWorkspace.getState().dock).toBeNull();
+});
+
+it("separates a same-named bot and worker with one assignment field", async () => {
+  const instanceId = ProviderInstanceId.make("account");
+  const bot = {
+    threadId: ThreadId.make("same"),
+    name: "Reviewer",
+    instructions: "Bot-only rules",
+    color: "ink",
+  };
+  const preset = {
+    id: "same",
+    name: "Reviewer",
+    instructions: "Fresh reviewer",
+    model: "review",
+    instanceId,
+    isolation: "worktree" as const,
+  };
+  function Form() {
+    const [choice, choose] = useState<AssignmentChoice>();
+    return <AssigneeField choice={choice} choose={choose} assistants={[bot]} presets={[preset]} />;
+  }
+  await using _screen = await render(<Form />, { router: false });
+  const field = page.getByRole("combobox", { name: "Assign to" });
+  await expect.element(field).toHaveValue("");
+  await userEvent.selectOptions(field, "preset:same");
+  await expect.element(field).toHaveValue("preset:same");
+  await expect.element(page.getByText("Fresh reviewer")).toBeVisible();
+  await userEvent.selectOptions(field, "bot:same");
+  await expect.element(page.getByText("Fresh reviewer")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Bot-only rules")).not.toBeInTheDocument();
+  await expect.element(page.getByText(/Continues this bot/)).toBeVisible();
+  await userEvent.selectOptions(field, "");
+  await expect.element(page.getByText(/Starts a fresh conversation/)).toBeVisible();
+});
+
+it("respects the coordinator account, keeps missing models unavailable and honors the permissions ceiling", () => {
+  const a = ProviderInstanceId.make("primary");
+  const b = ProviderInstanceId.make("other");
+  const entries = [
+    { instanceId: a, displayName: "A", models: [{ slug: "alpha", name: "A model" }] },
+    {
+      instanceId: b,
+      displayName: "Other account",
+      models: [{ slug: "beta", name: "Beta" }],
+      snapshot: { supportedRuntimeModes: ["approval-required", "full-access"] as const },
+    },
+  ];
+  const coordinator = { instanceId: b, model: "beta" };
+  const defaults = { instanceId: a, model: "alpha" };
+  expect(resolveRoleModel(entries, coordinator, defaults)).toEqual(coordinator);
+  expect(resolveRoleModel(entries, undefined, defaults)).toEqual(defaults);
+  expect(resolveRoleModel(entries, null, defaults)).toBeNull();
+  expect(resolveRoleModel(entries.slice(0, 1), coordinator, defaults)).toBeNull();
+  expect(resolveRoleModel(entries, { ...coordinator, model: "unavailable" }, defaults)).toBeNull();
+  expect(modelLabel(entries, coordinator)).toBe("Other account · Beta");
+  const limits = {
+    coordinator: { runtimeMode: "auto-accept-edits" as const, interactionMode: "default" as const },
+    policy: undefined,
+  };
+  expect(workerPermissions(limits, entries, coordinator)).toEqual(["approval-required"]);
+  expect(workerModesAvailable({ runtimeMode: "full-access" }, limits, entries, coordinator)).toBe(
+    false,
+  );
+  expect(
+    workerModesAvailable({ runtimeMode: "auto-accept-edits" }, limits, entries, coordinator),
+  ).toBe(false);
+  expect(
+    workerModesAvailable({ runtimeMode: "approval-required" }, limits, entries, coordinator),
+  ).toBe(true);
+  expect(workerModesAvailable({ interactionMode: "plan" }, undefined, entries, coordinator)).toBe(
+    false,
+  );
+  expect(workerModesAvailable({}, undefined, entries, coordinator)).toBe(true);
+});
+
+it("blocks an old permission or provider during project sends and never drops an overlapping draft", async () => {
+  const instanceId = ProviderInstanceId.make("primary");
+  const saved = {
+    runtimeMode: "full-access" as const,
+    interactionMode: "default" as const,
+    modelSelection: { instanceId, model: "alpha" },
+  };
+  const draft = {
+    activeProvider: null,
+    modelSelectionByProvider: {},
+    runtimeMode: null,
+    interactionMode: null,
+  };
+  expect(hasUnsavedSettings(saved, draft)).toBe(false);
+  expect(hasUnsavedSettings(saved, { ...draft, runtimeMode: "approval-required" })).toBe(true);
+  expect(hasUnsavedSettings(saved, { ...draft, interactionMode: "plan" })).toBe(true);
+  const other = ProviderInstanceId.make("other");
+  expect(
+    hasUnsavedSettings(saved, {
+      ...draft,
+      modelSelectionExplicit: true,
+      activeProvider: other,
+      modelSelectionByProvider: { [other]: { instanceId: other, model: "alpha" } },
+    }),
+  ).toBe(true);
+  const store = useComposerDraftStore.getState();
+  const target = scopeThreadRef(ref.environmentId, ThreadId.make("role-approval-test"));
+  store.setPrompt(target, "Keep this unsent text");
+  store.setRuntimeMode(target, "auto-accept-edits");
+  const pending = Promise.withResolvers<boolean>();
+  const calls: string[] = [];
+  const first = writeRolePermissions(target, "auto-accept-edits", async () => {
+    calls.push("first");
+    return pending.promise;
+  });
+  store.setRuntimeMode(target, "approval-required");
+  const last = writeRolePermissions(target, "approval-required", async () => {
+    calls.push("last");
+    return false;
+  });
+  expect(calls).toEqual(["first"]);
+  pending.resolve(true);
+  await Promise.all([first, last]);
+  expect(calls).toEqual(["first", "last"]);
+  expect(store.getComposerDraft(target)?.runtimeMode).toBe("approval-required");
+  await writeRolePermissions(target, "approval-required", async () => true);
+  expect(store.getComposerDraft(target)?.runtimeMode).toBeNull();
+  expect(store.getComposerDraft(target)?.prompt).toBe("Keep this unsent text");
+  store.setPrompt(target, "");
+});
+
+it("carries a preset's permissions to one worker and refuses an incompatible coordinator", async () => {
+  const instanceId = ProviderInstanceId.make("claudeAgent");
+  const preset = {
+    id: "preset",
+    name: "Read",
+    instanceId,
+    model: "sonnet",
+    instructions: "Keep shared files intact",
+    isolation: "shared" as const,
+    runtimeMode: "auto-accept-edits" as const,
+    interactionMode: "plan" as const,
+  };
+  const entries = [{ ...task("a", "One", "Private"), status: "To Do" as const }];
+  const events: unknown[] = [];
+  const view = (limited: boolean) => (
+    <BatchForm
+      entries={entries}
+      models={[{ instanceId, displayName: "Claude", models: [{ slug: "sonnet", name: "Sonnet" }] }]}
+      messageId="message"
+      presets={[preset]}
+      suggested={preset}
+      busy={false}
+      disabled={false}
+      close={() => {}}
+      notice={null}
+      send={(items) => events.push(items[0]?.assignment)}
+      limits={{
+        coordinator: {
+          runtimeMode: limited ? "approval-required" : "full-access",
+          interactionMode: "default",
+        },
+        policy: undefined,
+      }}
+    />
+  );
+  await using screen = await render(view(false), { router: false });
+  await userEvent.click(page.getByRole("checkbox", { name: "One" }));
+  await userEvent.selectOptions(page.getByRole("combobox", { name: "Worker preset" }), "preset");
+  const send = button(/^Send to coordinator/);
+  await expect.element(send).toBeEnabled();
+  await screen.rerender(view(true));
+  await expect.element(send).toBeDisabled();
+  await userEvent.click(page.getByText("Permissions", { exact: true }));
+  await userEvent.selectOptions(
+    page.getByRole("combobox", { name: "Worker permissions" }),
+    "approval-required",
+  );
+  await expect.element(send).toBeEnabled();
+  await userEvent.click(send);
+  expect(events).toEqual([
+    {
+      title: "One",
+      description: "Keep shared files intact\n\nOne",
+      instanceId,
+      model: "sonnet",
+      isolation: "shared",
+      runtimeMode: "approval-required",
+      interactionMode: "plan",
+    },
+  ]);
 });

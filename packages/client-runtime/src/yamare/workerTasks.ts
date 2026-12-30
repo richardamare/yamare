@@ -3,10 +3,12 @@ import {
   PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS as noteLimit,
   PROJECT_SPACE_TITLE_MAX_CHARS as titleLimit,
   projectBatchRequestId,
+  ProjectTaskTarget,
   type ProjectSpaceContent,
   type ProjectSpaceTask,
   type ProjectTaskEvidence,
   type ProjectWorkerCapture,
+  type WorkerModes,
 } from "@t3tools/contracts/projectSpace";
 import type { OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestrationV2";
 
@@ -205,7 +207,20 @@ export function restoreUnsentAssignments(
   return restore.size ? null : { ...current, tasks };
 }
 
-export type BatchAssignment = {
+/** Only forward the two delegation options. A preset can contain other project data. */
+export function workerModes(source: WorkerModes | undefined): WorkerModes {
+  return {
+    ...(source?.runtimeMode ? { runtimeMode: source.runtimeMode } : {}),
+    ...(source?.interactionMode ? { interactionMode: source.interactionMode } : {}),
+  };
+}
+
+const requestModes = {
+  runtimeMode: ProjectTaskTarget.fields.runtimeMode,
+  interactionMode: ProjectTaskTarget.fields.interactionMode,
+};
+
+export type BatchAssignment = WorkerModes & {
   title: string;
   description: string;
   instanceId: string;
@@ -231,15 +246,17 @@ const BATCH_END =
   "Keep every request ID, model and isolation choice unchanged. Report any assignment that could not start and ask before retrying or substituting. Collect the results with evidence and tell me what still needs my decision.";
 
 export function batchBrief(messageId: string, assignments: readonly BatchAssignment[]) {
-  const commands = assignments.map(({ title, description, instanceId, model, isolation }, index) =>
-    JSON.stringify({
-      title: title.trim(),
-      task: description.trim() || title.trim(),
-      mode: "async",
-      isolation,
-      target: { providerInstanceId: instanceId, model },
-      clientRequestId: projectBatchRequestId(messageId, index + 1),
-    }),
+  const commands = assignments.map(
+    ({ title, description, instanceId, model, isolation, ...modes }, index) =>
+      JSON.stringify({
+        title: title.trim(),
+        task: description.trim() || title.trim(),
+        mode: "async",
+        isolation,
+        ...workerModes(modes),
+        target: { providerInstanceId: instanceId, model },
+        clientRequestId: projectBatchRequestId(messageId, index + 1),
+      }),
   );
   return [BATCH_INTRO, ...commands, BATCH_END].join("\n");
 }
@@ -251,6 +268,7 @@ const parseBatchItem = Schema.decodeUnknownOption(
       task: Schema.String,
       mode: Schema.Literal("async"),
       isolation: Schema.Literals(["shared", "worktree"]),
+      ...requestModes,
       target: Schema.Struct({ providerInstanceId: Schema.String, model: Schema.String }),
       clientRequestId: Schema.String,
     }),
@@ -282,7 +300,15 @@ export function batchRequestDisplay(text: string, messageId: string): string | n
       [
         `${index + 1}. ${item.title}`,
         item.task !== item.title && item.task,
-        `${item.target.providerInstanceId} · ${item.target.model} · ${item.isolation}`,
+        [
+          item.target.providerInstanceId,
+          item.target.model,
+          item.isolation,
+          item.runtimeMode,
+          item.interactionMode,
+        ]
+          .filter(Boolean)
+          .join(" · "),
       ]
         .filter(Boolean)
         .join("\n\n"),
@@ -299,6 +325,7 @@ const parseRequest = Schema.decodeUnknownOption(
       title: Schema.String,
       role: Schema.optional(Schema.Literal("review")),
       isolation: Schema.Literals(["shared", "worktree"]),
+      ...requestModes,
       target: Schema.Struct({ providerInstanceId: Schema.String, model: Schema.String }),
       clientRequestId: Schema.String,
     }),
@@ -361,19 +388,21 @@ export function existingThreadRequestDisplay(text: string, messageId: string): s
   return matched ? visible : null;
 }
 
-export function taskBrief(input: {
-  title: string;
-  description: string;
-  workerInstructions?: string;
-  instanceId?: string;
-  model?: string;
-  isolation: "shared" | "worktree";
-  followup?: ThreadId;
-  assistantName?: string;
-  reviewOf?: ThreadId;
-  environmentId?: EnvironmentId;
-  requestId?: string;
-}): string {
+export function taskBrief(
+  input: WorkerModes & {
+    title: string;
+    description: string;
+    workerInstructions?: string;
+    instanceId?: string;
+    model?: string;
+    isolation: "shared" | "worktree";
+    followup?: ThreadId;
+    assistantName?: string;
+    reviewOf?: ThreadId;
+    environmentId?: EnvironmentId;
+    requestId?: string;
+  },
+): string {
   const target = (threadId: ThreadId) =>
     input.environmentId
       ? formatThreadLink(
@@ -399,6 +428,7 @@ export function taskBrief(input: {
           title: input.title.trim(),
           ...(review ? { role: "review" } : {}),
           isolation: input.isolation,
+          ...workerModes(input),
           ...(input.instanceId && input.model
             ? { target: { providerInstanceId: input.instanceId, model: input.model } }
             : {}),

@@ -17,6 +17,7 @@ import {
   ListTodoIcon,
   Maximize2Icon,
   Minimize2Icon,
+  MessageSquareTextIcon,
   PanelRightIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -47,6 +48,7 @@ import { useProjectActions, useProjectModels, useProjectSpace } from "./projectS
 import {
   markTaskEdited,
   setTaskEditor,
+  revealWorkspaceChat,
   showAllTasks,
   showTaskDock,
   showWorkspaceDialog,
@@ -126,8 +128,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
     query.refresh();
   };
   const open = (id: ThreadId) => {
-    if (window.matchMedia("(max-width: 1023px)").matches) close();
-    void go(id);
+    revealWorkspaceChat(() => void go(id));
   };
   const setup = () => showWorkspaceDialog({ kind: "project", ref: dock.ref });
   const mine = dock.tab === "mine";
@@ -154,7 +155,8 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
     }),
   );
   const newTask = () => {
-    if (!mine && !space?.coordinatorThreadId) setup();
+    if (!mine && !space?.coordinatorThreadId)
+      showWorkspaceDialog({ kind: "project", ref: dock.ref, setup: "choose" });
     else if (space) setTaskEditor(dock, mine ? { kind: "mine" } : { kind: "workers" }, space);
   };
   const edit = (intent: TaskIntent) => {
@@ -229,7 +231,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
               refresh={query.refresh}
             />
           ))}
-          <div className="flex items-center gap-1 px-4 py-1.5">
+          <div className="@container flex items-center gap-1 px-4 py-1.5">
             {multiple && !editing && (
               <IconAction
                 label={gt`Show tasks from all projects`}
@@ -250,15 +252,20 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
               </button>
             )}
             <div className="ms-auto" />
-            {!mine && canEdit && !editing && presetsEnabled && (
+            {canEdit && !editing && presetsEnabled && (
               <Button
                 size="xs"
                 variant="ghost-muted"
-                aria-label={gt`Worker presets`}
-                onClick={() => showWorkspaceDialog({ kind: "presets", ref: dock.ref })}
+                aria-label={gt`Bots and workers`}
+                onClick={() => showWorkspaceDialog({ kind: "agents", ref: dock.ref })}
               >
                 <SlidersHorizontalIcon />
-                <T>Presets</T>
+                <span className="hidden @min-[26rem]:inline">
+                  <T>Bots and workers</T>
+                </span>
+                <span className="@min-[26rem]:hidden">
+                  <T>Workers</T>
+                </span>
               </Button>
             )}
             {space.coordinatorThreadId && (
@@ -267,7 +274,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
                 variant="ghost-muted"
                 onClick={() => space.coordinatorThreadId && open(space.coordinatorThreadId)}
               >
-                <BotIcon />
+                <MessageSquareTextIcon />
                 <T>Coordinator</T>
               </Button>
             )}

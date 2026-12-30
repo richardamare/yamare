@@ -179,7 +179,8 @@ import {
   isComposerCompact,
   useCompactComposerActionsWidth,
   useCompactPromptReachesFade,
-  useIsCompactComposerChat,
+  useProjectChatRole,
+  useRequestedAgentPicker,
 } from "~/yamare/compactComposer";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
@@ -3499,7 +3500,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const hasBlockingComposerTopDrawer = pendingUserInputs.length > 0;
   const composerControlsCollapsed = isComposerCollapsedMobile;
-  const isProjectChat = useIsCompactComposerChat(environmentId, activeThreadId);
+  const isProjectChat = useProjectChatRole(environmentId, activeThreadId) === "bot";
   const [hasLongPrompt, observeLongPrompt] = useCompactPromptReachesFade();
   const [expandedDraft, setExpandedDraft] = useState<string | null>(null);
   const [projectActions, setProjectActions] = useState<HTMLDivElement | null>(null);
@@ -4705,6 +4706,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     modelPickerOpen.setState(true);
   };
   const openModelPickerStable = useStableCallback(openModelPicker);
+  useRequestedAgentPicker(
+    environmentId,
+    hiddenThread ? null : activeThreadId,
+    openModelPickerStable,
+  );
 
   const composerBelongsToThread = (threadRef: ScopedThreadRef) =>
     threadRef.environmentId === environmentId && threadRef.threadId === activeThreadId;

@@ -1,5 +1,6 @@
 import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { projectBatchRequestId } from "@t3tools/contracts/projectSpace";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -17,6 +18,8 @@ interface Launch {
   /** A remote target can never satisfy a project-local assignment. */
   readonly model: ModelSelection | null;
   readonly isolation: "worktree" | "shared";
+  readonly runtimeMode?: RuntimeMode;
+  readonly interactionMode?: ProviderInteractionMode;
 }
 
 interface Assignment {
@@ -25,6 +28,8 @@ interface Assignment {
   readonly instance: string;
   readonly model: string;
   readonly isolation: string;
+  readonly runtimeMode: string | null;
+  readonly interactionMode: string | null;
   readonly current: number;
 }
 
@@ -43,6 +48,8 @@ export const projectDelegationWarning = Effect.fn("projectDelegationWarning")(fu
       json_extract(t.value, '$.dispatch.requested.instanceId') AS instance,
       json_extract(t.value, '$.dispatch.requested.model') AS model,
       json_extract(t.value, '$.dispatch.requested.isolation') AS isolation,
+      json_extract(t.value, '$.dispatch.requested.runtimeMode') AS "runtimeMode",
+      json_extract(t.value, '$.dispatch.requested.interactionMode') AS "interactionMode",
       CASE WHEN ${launch.runId} IS NOT NULL THEN m.run_id = ${launch.runId}
         ELSE r.status IN ('preparing','starting','running','waiting') END AS "current"
     FROM orchestration_v2_projection_threads AS parent
@@ -74,6 +81,12 @@ export const projectDelegationWarning = Effect.fn("projectDelegationWarning")(fu
     expected.isolation !== launch.isolation
   )
     return "The worker must use the exact local provider, model and isolation selected in the project assignment. Report any unavailable choice to the owner.";
+  if (
+    (expected.runtimeMode !== null && expected.runtimeMode !== launch.runtimeMode) ||
+    (expected.interactionMode !== null && expected.interactionMode !== launch.interactionMode)
+  ) {
+    return "The worker must use the permissions and interaction mode selected in this assignment. Keep the requested modes or report the blocker to the owner.";
+  }
   // The runtime handles retries of the same command. A new MCP session creates a
   // different command ID, so a retry there needs a separate duplicate check.
   const suffix = delegationSuffix(launch.key);

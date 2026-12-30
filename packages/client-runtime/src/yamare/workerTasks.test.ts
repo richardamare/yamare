@@ -18,10 +18,43 @@ import {
   updateTask,
   workerStatus,
   workerRequestDisplay,
+  workerModes,
   workerCheckIn,
 } from "./workerTasks.ts";
 
 describe("worker tasks", () => {
+  it("preserves requested permissions across single and parallel delegation without leaking the preset", () => {
+    const source = {
+      runtimeMode: "approval-required" as const,
+      interactionMode: "plan" as const,
+      name: "not shared",
+      instructions: "private",
+      id: "preset-id",
+    };
+    const modes = workerModes(source);
+    expect(modes).toEqual({ runtimeMode: "approval-required", interactionMode: "plan" });
+    expect(workerModes(undefined)).toEqual({});
+    const job = {
+      title: "Check brief",
+      description: "Read it",
+      instanceId: "provider",
+      model: "light",
+      isolation: "shared" as const,
+    };
+    const request = taskBrief({ ...job, ...modes, requestId: "req" });
+    expect(workerRequestDisplay(request, "req")?.request).toMatchObject(modes);
+    expect(workerRequestDisplay(request.replace("approval-required", "invalid"), "req")).toBeNull();
+    const batch = batchBrief("batch", [{ ...job, ...modes }, job]);
+    expect(batchRequestDisplay(batch, "batch")).toContain("approval-required · plan");
+    const lines = batch.split("\n");
+    expect(lines[1]).toContain("approval-required");
+    expect(lines[2]).not.toContain("runtimeMode");
+    expect(batch).not.toContain("preset-id");
+    expect(batch).not.toContain("private");
+    expect(
+      taskBrief({ ...job, ...modes, requestId: "retry", followup: ThreadId.make("old") }),
+    ).not.toContain("runtimeMode");
+  });
   it("restores a rejected send without overwriting a new revision or a received assignment", () => {
     const now = "2026-03-24T11:00:00Z";
     const original: ProjectSpaceTask = {

@@ -138,7 +138,7 @@ try {
         throw new Error("An empty Yamare profile unexpectedly contains threads");
       }
       if (values.projects) {
-        // Set up later works on clean CI runners where no provider is installed.
+        // A regular project must also work on clean runners with no provider installed.
         const button = (name: string) => page.getByRole("button", { name, exact: true });
         const timeout = { timeout: STEP_TIMEOUT_MS };
         step = "finishing setup without importing sessions";
@@ -157,7 +157,10 @@ try {
         await page.getByLabel("Project folder", { exact: true }).fill(project, timeout);
         await button("Open project").click(timeout);
         step = "saving instructions and project knowledge";
-        await page.getByLabel("Coordinator conversation").selectOption("none", timeout);
+        const setup = page.getByRole("dialog");
+        await setup.getByRole("combobox", { name: "Model", exact: true }).waitFor(timeout);
+        if (await setup.getByLabel("Coordinator conversation").count())
+          throw new Error("A new project asked the user to select a nonexistent conversation");
         const instructions = page.locator('textarea[aria-label="Project instructions"]');
         const role = page.locator('textarea[aria-label="Coordinator instructions"]');
         await button("Use coordinator template").click(timeout);
@@ -175,8 +178,20 @@ try {
         await button("Keep editing").click(timeout);
         if ((await page.getByLabel("Document text").inputValue(timeout)) !== "Local and isolated")
           throw new Error("Closing the discard prompt lost a reference draft");
-        await button("Save changes").click(timeout);
+        await button("Start a regular chat").or(button("Save changes")).click(timeout);
         await page.getByRole("dialog").waitFor({ state: "hidden", ...timeout });
+        step = "checking that ordinary projects can use tasks without bot setup";
+        await button("Set up coordinator").waitFor(timeout);
+        if (await button("Bots").count()) throw new Error("An empty Bots section was shown");
+        await button("Bots and workers").click(timeout);
+        const agents = page.getByRole("dialog");
+        await agents.getByRole("button", { name: "New bot", exact: true }).waitFor(timeout);
+        await agents.getByRole("button", { name: "New preset", exact: true }).click(timeout);
+        await agents.getByLabel("Preset name", { exact: true }).waitFor(timeout);
+        await agents.getByRole("button", { name: "Cancel", exact: true }).click(timeout);
+        await agents.getByRole("button", { name: "New preset", exact: true }).waitFor(timeout);
+        await page.keyboard.press("Escape");
+        await agents.waitFor({ state: "hidden", ...timeout });
         step = "creating an owner task without running a provider";
         await button("Tasks").click(timeout);
         await button("My tasks").click(timeout);
@@ -213,7 +228,7 @@ try {
         await page.getByLabel("Project name", { exact: true }).fill("Yamare fresh", timeout);
         await button("New folder").click(timeout);
         await button("Create project").click(timeout);
-        await page.getByLabel("Coordinator conversation").waitFor(timeout);
+        await setup.getByRole("combobox", { name: "Model", exact: true }).waitFor(timeout);
         const workspace = NodePath.join(t3Home, "projects", "yamare-fresh");
         const identity = NodeChildProcess.execFileSync(
           "git",

@@ -22,6 +22,12 @@ Reference files are bounded UTF-8 snapshots. The turn-start path scopes context 
 
 Delivery is tracked per provider conversation. A change to the context, a new native conversation or a relevant compaction makes delivery eligible again. Clearing context sends a removal notice where needed. A dropped prompt must not suppress a later delivery.
 
+## Conversation and worker settings
+
+The selected coordinator is a regular project thread with a role. Keep its full composer and original title available. A bot keeps a separate conversation. Both can receive messages outside the composer. [Role settings](../../apps/web/src/yamare/roleSettings.ts) serialize explicit permission changes on idle roles. Check unsaved choices again before dispatch, because a task panel send uses the server thread. Ordinary drafts keep the native T3 behavior. A project without a coordinator can reopen an ordinary thread without entering setup again.
+
+A worker preset starts a fresh conversation. The client includes only selected settings in the delegation and saves them in the tracked request. On servers advertising `projectWorkerModes`, compare requested modes with the values resolved against the parent and provider before creating the checkout or launching the child. An explicit permission choice or Plan mode needs a tracked request. Missing fields on existing presets keep native inheritance. No change to a preset starts a worker.
+
 ## Task lifecycle
 
 1. A user writes a brief and selects the intended model and isolation. Saving a personal task alone sends nothing. Delegation is a request to the coordinator. An actual worker exists only when the runtime records one.

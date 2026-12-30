@@ -5,6 +5,8 @@ import {
 } from "@t3tools/client-runtime/environment";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
@@ -114,6 +116,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Keeps Auto routing from moving the draft off the machine `projectRef` names. */
       environmentSelection?: "manual";
+      /** Explicit choices made while starting a regular thread from project setup. */
+      initialSettings?: { modelSelection: ModelSelection; runtimeMode: RuntimeMode };
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
       /**
@@ -145,10 +149,16 @@ export function createNewThreadHandler(router: AnyRouter) {
       countPreparingComposerImages(id) > 0 ||
       composerDraftHasUserContent(getComposerDraft(id));
     // Never over text the user wrote: a draft can gain some while this awaits.
-    const seedPrompt = (draftId: DraftId) => {
-      if (options?.prompt === undefined) return;
+    const seedDraft = (draftId: DraftId) => {
+      if (options?.prompt === undefined && !options?.initialSettings) return;
       if (hasContent(draftId)) return;
-      setPrompt(draftId, options.prompt);
+      if (options.initialSettings) {
+        const { modelSelection, runtimeMode } = options.initialSettings;
+        setDraftThreadContext(draftId, { runtimeMode });
+        useComposerDraftStore.getState().setRuntimeMode(draftId, runtimeMode);
+        setModelSelection(draftId, modelSelection, { explicit: true, replaceOptions: true });
+      }
+      if (options.prompt !== undefined) setPrompt(draftId, options.prompt);
     };
     const currentRouteTarget = getCurrentRouteTarget();
     const carrySourceShell =
@@ -368,7 +378,7 @@ export function createNewThreadHandler(router: AnyRouter) {
           draftId: emptyStoredDraftThread.draftId,
           threadId: emptyStoredDraftThread.threadId,
         };
-        seedPrompt(emptyStoredDraftThread.draftId);
+        seedDraft(emptyStoredDraftThread.draftId);
         applyProjectFile?.(emptyStoredDraftThread.draftId);
         const routeTargetAfterWrites = getCurrentRouteTarget();
         if (
@@ -411,7 +421,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         ...environmentOverride,
         ...pickExplicitWorkspaceOptions(options),
       });
-      seedPrompt(currentRouteTarget.draftId);
+      seedDraft(currentRouteTarget.draftId);
       return Promise.resolve({
         draftId: currentRouteTarget.draftId,
         threadId: latestActiveDraftThread.threadId,
@@ -444,7 +454,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       if (modelSelectionOverride) {
         setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
       }
-      seedPrompt(draftId);
+      seedDraft(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
       await router.navigate({
         to: "/draft/$draftId",

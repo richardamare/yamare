@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ProjectSpace } from "@t3tools/contracts/projectSpace";
@@ -26,7 +26,7 @@ export function isIdleBot(thread: EnvironmentThreadShell, bots: BotList): boolea
     return false;
   return !(
     thread.pinnedAt ||
-    hasUnseenCompletion(thread) ||
+    resolveThreadListRowStatus(thread) !== "ready" ||
     thread.group ||
     thread.handoff ||
     thread.workflowRun ||
@@ -89,4 +89,31 @@ export function receiptTransitionKey(
     )
     .sort();
   return JSON.stringify([ref.environmentId, ref.projectId, entries]);
+}
+
+/** Re-enter an ordinary project without repeatedly asking the owner to set up a coordinator. */
+export function lastRegularThread(
+  project: ScopedProjectRef,
+  bots: ProjectSpace["assistants"],
+  threads: readonly EnvironmentThreadShell[],
+): ThreadId | null {
+  const assigned = new Set(bots.map(({ threadId }) => threadId));
+  let recent: EnvironmentThreadShell | undefined;
+  for (const thread of threads) {
+    if (
+      thread.environmentId !== project.environmentId ||
+      thread.projectId !== project.projectId ||
+      thread.archivedAt ||
+      thread.delegatedFrom ||
+      thread.lineage.relationshipToParent === "subagent" ||
+      assigned.has(thread.id)
+    )
+      continue;
+    if (
+      !recent ||
+      (thread.lastVisitedAt ?? thread.updatedAt) > (recent.lastVisitedAt ?? recent.updatedAt)
+    )
+      recent = thread;
+  }
+  return recent?.id ?? null;
 }

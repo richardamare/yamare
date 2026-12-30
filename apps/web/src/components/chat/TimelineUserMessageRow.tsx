@@ -10,6 +10,7 @@ import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { resolveRuntimeModeOption } from "./runtimeModeConfig";
 import { findRevealRef } from "./markdownFindContext";
 import {
   type EnvironmentId,
@@ -1543,6 +1544,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const [showRequest, setShowRequest] = useState(false);
+  const m = useMessages();
   const worker = workerRequestDisplay(props.text, props.messageId);
   const visibleBrief =
     worker?.text ??
@@ -1605,7 +1607,16 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
                 <span aria-hidden>{showRequest ? "▾" : "▸"}</span>
                 {worker ? (
                   <>
-                    <span className="truncate">{worker.request.target.model}</span>
+                    <span className="truncate">
+                      {[
+                        worker.request.target.model,
+                        worker.request.runtimeMode &&
+                          resolveRuntimeModeOption(worker.request.runtimeMode, m).label,
+                        worker.request.interactionMode === "plan" && gt`Plan`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
                     <span aria-hidden>·</span>
                     <span className="shrink-0">
                       {worker.request.isolation === "worktree"

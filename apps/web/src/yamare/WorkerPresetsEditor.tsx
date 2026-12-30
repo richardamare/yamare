@@ -2,6 +2,7 @@ import {
   PROJECT_SPACE_ASSISTANT_INSTRUCTIONS_MAX_CHARS,
   PROJECT_SPACE_MAX_WORKER_PRESETS,
   type ProjectWorkerPreset,
+  type WorkerModes,
 } from "@t3tools/contracts/projectSpace";
 import { T, useGT } from "gt-react";
 import { GitForkIcon } from "lucide-react";
@@ -18,8 +19,12 @@ import {
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
 import { randomUUID } from "~/lib/utils";
+import { workerModes } from "@t3tools/client-runtime/yamare/worker-tasks";
+import { WorkerAccess, workerModesAvailable } from "./WorkerAccess";
 import { EditorDialog } from "./EditorDialog";
-import { ModelField, SELECT_STYLE, useModelChoice } from "./ModelField";
+import { ModelField, useModelChoice } from "./ModelField";
+import { useRoleThread } from "./useLinkedThread";
+import { sameWorkerPreset } from "./editorSnapshot";
 import { useProjectActions } from "./projectSpace";
 import { RoleStarters } from "./RoleStarters";
 import type { EditorProps } from "./WorkspaceDialog";
@@ -31,18 +36,27 @@ export function WorkerPresetsEditor({
   operation,
   problem,
   close,
-}: EditorProps) {
+  id,
+}: EditorProps & { id: string | undefined }) {
   const gt = useGT();
   const actions = useProjectActions(project.environmentId);
   const [base] = useState(space);
-  const presets = base.workerPresets ?? [];
-  const [preset, setPreset] = useState<ProjectWorkerPreset | undefined>(presets[0]);
+  const presets = space.workerPresets ?? [];
+  const preset = base.workerPresets?.find((item) => item.id === id);
   const [name, setName] = useState(preset?.name ?? "");
   const [instructions, setInstructions] = useState(preset?.instructions ?? "");
   const [isolated, setIsolated] = useState(preset?.isolation !== "shared");
   const [confirming, setConfirming] = useState(false);
-  const model = useModelChoice(project, undefined, preset);
+  const coordinator = useRoleThread(project, space.coordinatorThreadId);
+  const model = useModelChoice(project, coordinator && coordinator.modelSelection, preset);
+  const [modes, setModes] = useState<WorkerModes>(() => workerModes(preset));
+  const limits = model.modesEnabled
+    ? { coordinator: coordinator ?? null, policy: model.policy }
+    : undefined;
+  const valid = workerModesAvailable(modes, limits, model.entries, model.selection);
   const changed =
+    modes.runtimeMode !== preset?.runtimeMode ||
+    modes.interactionMode !== preset?.interactionMode ||
     name !== (preset?.name ?? "") ||
     instructions !== (preset?.instructions ?? "") ||
     isolated !== (preset?.isolation !== "shared") ||
@@ -50,34 +64,26 @@ export function WorkerPresetsEditor({
       !!model.selection &&
       (model.selection.instanceId !== preset?.instanceId ||
         model.selection.model !== preset?.model));
-  const select = (next: ProjectWorkerPreset | undefined) => {
-    setPreset(next);
-    setName(next?.name ?? "");
-    setInstructions(next?.instructions ?? "");
-    setIsolated(next?.isolation !== "shared");
-    model.setPicked(next ?? null);
-    setConfirming(false);
-  };
-  const error =
-    base.revision !== space.revision
-      ? gt`This project changed while you were editing. Copy your changes and reopen it to see the latest version.`
-      : !preset && presets.length >= PROJECT_SPACE_MAX_WORKER_PRESETS
-        ? gt`Remove a preset before adding another.`
-        : presets.some(
-              (item) =>
-                item.id !== preset?.id && item.name.toLowerCase() === name.trim().toLowerCase(),
-            )
-          ? gt`Choose a different preset name.`
-          : null;
-  const disabled =
-    !actions.canEdit || operation.busy || !!problem || base.revision !== space.revision;
+  const stale = !sameWorkerPreset(base, space, id);
+  const error = stale
+    ? gt`This project changed while you were editing. Copy your changes and reopen it to see the latest version.`
+    : !preset && presets.length >= PROJECT_SPACE_MAX_WORKER_PRESETS
+      ? gt`Remove a preset before adding another.`
+      : presets.some(
+            (item) =>
+              item.id !== preset?.id && item.name.toLowerCase() === name.trim().toLowerCase(),
+          )
+        ? gt`Choose a different preset name.`
+        : null;
+  const disabled = !actions.canEdit || operation.busy || !!problem || stale;
   const update = async (next: readonly ProjectWorkerPreset[]) => {
-    await actions.update(base, { ...base, workerPresets: next });
+    await actions.update(space, { ...space, workerPresets: next });
     close();
   };
   const save = async () => {
-    if (!model.selection || disabled || error || !name.trim()) return;
+    if (!model.selection || !valid || disabled || error || !name.trim()) return;
     const value: ProjectWorkerPreset = {
+      ...workerModes(modes),
       id: preset?.id ?? randomUUID(),
       name: name.trim(),
       instructions: instructions.trim(),
@@ -92,9 +98,7 @@ export function WorkerPresetsEditor({
   return (
     <EditorDialog busy={operation.busy} dirty={changed} close={close}>
       <DialogHeader>
-        <DialogTitle>
-          <T>Worker presets</T>
-        </DialogTitle>
+        <DialogTitle>{preset ? gt`Edit worker preset` : gt`New worker preset`}</DialogTitle>
         <DialogDescription>
           {gt`Save a setup for new workers in ${{ project: title }}. Each assignment starts a fresh conversation. The coordinator and the worker see the instructions you include.`}
         </DialogDescription>
@@ -102,29 +106,6 @@ export function WorkerPresetsEditor({
       <DialogPanel>
         {problem}
         <fieldset disabled={disabled || confirming} className="space-y-4">
-          {!!presets.length && (
-            <div className="flex items-center gap-2">
-              <select
-                className={SELECT_STYLE}
-                disabled={changed}
-                aria-label={gt`Worker preset`}
-                value={preset?.id ?? ""}
-                onChange={(event) => select(presets.find((item) => item.id === event.target.value))}
-              >
-                {presets.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-                <option value="">{gt`New preset`}</option>
-              </select>
-              {changed && (
-                <Button size="sm" variant="outline" onClick={() => select(preset)}>
-                  <T>Reset</T>
-                </Button>
-              )}
-            </div>
-          )}
           <label className="grid gap-1.5 text-sm font-medium">
             <T>Preset name</T>
             <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} />
@@ -148,11 +129,13 @@ export function WorkerPresetsEditor({
             />
           </label>
           <ModelField {...model} label={gt`Worker model`} />
-          {preset && !model.selection && (
-            <p className="text-xs text-muted-foreground wrap-anywhere">
-              {preset.instanceId} · {preset.model}
-            </p>
-          )}
+          <WorkerAccess
+            models={model.entries}
+            model={model.selection}
+            modes={modes}
+            limits={limits}
+            change={setModes}
+          />
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -193,7 +176,7 @@ export function WorkerPresetsEditor({
         </Button>
         {!confirming && (
           <Button
-            disabled={disabled || !model.selection || !name.trim() || !!error}
+            disabled={disabled || !model.selection || !name.trim() || !!error || !valid}
             onClick={() => void operation.run(save)}
           >
             <T>Save preset</T>

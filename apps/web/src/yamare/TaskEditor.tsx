@@ -31,11 +31,13 @@ import { CaptureWorkers } from "./CaptureWorkers";
 import { TaskResult } from "./TaskResult";
 import { TaskHeading } from "./TaskHeading";
 import { BatchEditor, CheckInEditor, HandoffEditor, WorkerEditor } from "./TaskSend";
+import type { AssignmentChoice } from "./workspace";
 
 export type TaskIntent =
   | { kind: "mine"; task?: ProjectSpaceTask; checkpoint?: WorkerTask }
   | {
       kind: "workers";
+      choice?: AssignmentChoice;
       from?: ProjectSpaceTask;
       worker?: WorkerTask;
       review?: boolean;

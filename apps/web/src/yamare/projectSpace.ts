@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectSpace, ProjectSpaceContent } from "@t3tools/contracts/projectSpace";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -46,6 +47,7 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { beginConversationLaunch } from "./conversationLaunch";
+import { hasPendingSettings } from "./roleSettings";
 
 export function newSendAttempt(messageId: MessageId) {
   return {
@@ -124,6 +126,8 @@ export function useProjectModels(
     defaultModel,
     batchEnabled: config?.environment.capabilities.projectTaskBatches === true,
     presetsEnabled: config?.environment.capabilities.projectWorkerPresets === true,
+    modesEnabled: config?.environment.capabilities.projectWorkerModes === true,
+    policy: config?.managedPolicy,
   };
 }
 
@@ -179,7 +183,6 @@ export function useProjectActions(environmentId: EnvironmentId) {
   const removeUnused = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const start = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const canEdit = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const settings = useServerConfigs().get(environmentId)?.settings ?? DEFAULT_SERVER_SETTINGS;
   const navigate = useNavigate();
   const gt = useGT();
 
@@ -227,6 +230,7 @@ export function useProjectActions(environmentId: EnvironmentId) {
     title: string,
     modelSelection: ModelSelection,
     attach: (id: ThreadId) => ProjectSpaceContent,
+    runtimeMode: RuntimeMode,
   ) {
     const project = readProjects().find(
       (item) => item.environmentId === environmentId && item.id === space.projectId,
@@ -238,6 +242,7 @@ export function useProjectActions(environmentId: EnvironmentId) {
       role,
       title,
       modelSelection,
+      runtimeMode,
     );
     const { threadId, commandId } = pending;
     const existing = readThreadShell(scopeThreadRef(environmentId, threadId));
@@ -248,7 +253,8 @@ export function useProjectActions(environmentId: EnvironmentId) {
         existing.delegatedFrom ||
         existing.lineage.relationshipToParent === "subagent" ||
         existing.providerInstanceId !== modelSelection.instanceId ||
-        existing.modelSelection.model !== modelSelection.model)
+        existing.modelSelection.model !== modelSelection.model ||
+        existing.runtimeMode !== runtimeMode)
     ) {
       pending.finish();
       throw new Error(
@@ -266,8 +272,7 @@ export function useProjectActions(environmentId: EnvironmentId) {
           projectId: space.projectId,
           title,
           modelSelection,
-          runtimeMode: resolveProjectSettings(settings, space.projectId, project).settings
-            .defaultRuntimeMode,
+          runtimeMode,
           interactionMode: "default",
           workspaceStrategy: { type: "root" },
         },
@@ -312,6 +317,7 @@ export function useProjectActions(environmentId: EnvironmentId) {
     text: string,
     attempt: ReturnType<typeof newSendAttempt>,
     revision: number,
+    destination?: ThreadId,
   ) {
     const checked = await inspect({ environmentId, input: { projectId } });
     if (checked._tag === "Failure")
@@ -330,6 +336,20 @@ export function useProjectActions(environmentId: EnvironmentId) {
         error: new Error(gt`Open the coordinator before sending this task.`),
         space: current,
       };
+    const target = destination && readThreadShell(scopeThreadRef(environmentId, destination));
+    if (
+      hasPendingSettings(shell) ||
+      (destination &&
+        (!target ||
+          target.archivedAt ||
+          target.projectId !== projectId ||
+          hasPendingSettings(target)))
+    ) {
+      return {
+        error: new Error(gt`Check the conversation and its settings before sending work.`),
+        space: current,
+      };
+    }
     const result = await start({
       environmentId,
       input: {

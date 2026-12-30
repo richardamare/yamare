@@ -1,5 +1,27 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ProjectSpace } from "@t3tools/contracts/projectSpace";
+import type { ProjectSpace, ProjectWorkerPreset } from "@t3tools/contracts/projectSpace";
+
+export function sameWorkerPreset(
+  base: ProjectSpace,
+  latest: ProjectSpace,
+  id: ProjectWorkerPreset["id"] | undefined,
+) {
+  if (base.projectId !== latest.projectId) return false;
+  if (id === undefined) return true;
+  const prior = base.workerPresets?.find((item) => item.id === id);
+  const current = latest.workerPresets?.find((item) => item.id === id);
+  return (
+    !!prior &&
+    !!current &&
+    prior.name === current.name &&
+    prior.instructions === current.instructions &&
+    prior.instanceId === current.instanceId &&
+    prior.model === current.model &&
+    prior.runtimeMode === current.runtimeMode &&
+    prior.interactionMode === current.interactionMode &&
+    prior.isolation === current.isolation
+  );
+}
 
 /** Rebase edits over unrelated task updates. The final save still checks the current revision. */
 export function sameProjectSettings(base: ProjectSpace, latest: ProjectSpace) {

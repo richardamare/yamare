@@ -1,15 +1,32 @@
 # Set up a project and coordinate work
 
-A Yamare project connects a folder, a coordinator conversation, shared instructions, reference documents, specialists and tasks. A project can start empty. You can also use an existing folder without moving its files.
+Start with a project and one conversation. You can ask for subagents directly in chat, just as in T3 Code. A coordinator gives the project a main thread to return to. Bots and worker presets are optional.
+
+| When you want to…                                 | Use            | What the next assignment keeps                                                                                 |
+| ------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------- |
+| Work directly in a conversation                   | Regular thread | That thread’s history                                                                                          |
+| Make decisions and collect results in one place   | Coordinator    | The selected thread and its history, plus instructions for the coordinator                                     |
+| Keep consulting the same specialist               | Bot            | The bot’s existing conversation, role, model and permissions                                                   |
+| Get a fresh opinion with the same setup each time | Worker preset  | The selected instructions, model, permissions and workspace choice. Each assignment starts a new conversation. |
+| Send a one-off task                               | New worker     | The brief and settings for that assignment                                                                     |
+
+All project conversations receive the shared project instructions and knowledge. A new worker has a separate conversation. The coordinator can include relevant information in the brief, and the worker can use tools that its permissions allow.
+
+## Start with a thread
+
+1. Choose **Start → Create a project**. Enter a name, then choose **New folder** or **Existing folder**. A new local project starts as a Git repository under `~/.yamare/projects` by default. An existing folder stays where it is.
+2. Select your model and permissions. Choose **Start a regular chat** to open a thread. You can ask it to delegate immediately. If no provider is ready, choose **Save changes** and use **My tasks** until you connect one.
+3. When you want this thread to be the project’s main conversation, open it and choose **Set up coordinator** under the project. Check the selected thread, then choose **Use this thread**. Its messages, model and permissions stay in place. No extra message is sent.
 
 ## Set up the coordinator
 
-1. On the welcome screen choose **Start**. Select **Create a project** or the plus beside **Projects**.
-2. Enter a name, choose **New folder** or **Existing folder**, and create or open the project. A new local project starts as a Git repository under `~/.yamare/projects` by default.
-3. Choose **New conversation** for the coordinator and select an authenticated model. You can select an existing conversation from this project, or choose **Set up later**. No provider is needed for personal task notes.
-4. Choose **Use coordinator template** to fill **Coordinator instructions**. Edit how the coordinator assigns work, reports decisions and asks for review. These rules follow the role if you replace its conversation. Put the brief that everyone needs in **Project instructions**. Every project conversation and worker gets that brief and the shared knowledge.
-5. Add a reference note. **Add text** stores a document. **Add files** copies supported text files. Check the content before sharing it with providers.
-6. Choose **Create coordinator**. Return to this ongoing conversation through **Bots → Coordinator**. Use **Project instructions** to change the setup.
+You can start with a coordinator during project setup. Select the model and permissions, then choose **Create coordinator**. An existing conversation in the same project can also take this role. A project can have one coordinator.
+
+- **Coordinator instructions** govern how it delegates, requests review and reports decisions. Choose **Use coordinator template** for a starting point. These instructions follow the role if you replace its conversation.
+- **Project instructions** apply to every conversation and worker in this project. Reserve them for shared rules and context.
+- **Project knowledge** holds reference notes. **Add text** stores a document. **Add files** copies supported text files. Check the content before sharing it with providers.
+
+Return to the main conversation under the project name. Use **Project instructions** to change its setup. **Tasks** opens the optional task panel. You can keep it closed and work entirely in chat.
 
 ### Starter instructions
 
@@ -23,22 +40,28 @@ Try a first request in the coordinator chat.
 
 > We need a plan to ship the first desktop release. Delegate a read-only review of the build instructions and a separate review of the test plan. Ask each for the biggest risk and the evidence behind it. Bring me the two findings and the decision I should make first. Leave files unchanged.
 
-## Give specialists their own conversations
+## Bots and workers
 
-Use **Bots → +**. When the project has an available conversation, **Bot conversation** lets you keep its history and model. Choose **New conversation** for a fresh start. The coordinator and delegated workers have their own roles and cannot be selected here. Choose **Developer**, **Reviewer** or **Researcher** for an editable starting role, or give your bot a custom name and instructions. Select an available model. For example, a release editor could turn verified results into a change summary and flag unverified claims. Its role applies to its own conversation. Ask the coordinator to consult that bot by name to reuse the existing conversation.
+Open **Bots and workers** from the project’s menu, the settings icon next to **Projects**, or the project task panel. The window shows settings for one project at a time. Creating or saving a role does not start a task.
 
-A new worker is useful for an isolated assignment or independent review. **Worker tasks** tracks delegated work under the current coordinator. A bot can remain available across many assignments.
+### Keep a specialist’s conversation
 
-### Reuse a worker setup
+Choose **New bot**. Choose a new conversation or keep an eligible thread under **Bot conversation**. Select **Developer**, **Reviewer** or **Researcher** for editable starting instructions, or write your own. Choose **Create bot**. The **Bots** section appears after you add your first bot. One example is a release editor who should remember how you revised previous announcements.
 
-Use **Tasks → Worker tasks → Presets**. Name a preset, choose **Developer**, **Reviewer** or **Researcher** for a starting point, edit the instructions, choose a model and set the worktree preference. Choose **Save preset**. Use **New preset** in the selector to save another one.
+In the sidebar, open a bot to continue its chat. Its settings button lets you edit the role. **Change in chat** opens the conversation’s model and permission controls. Changing permissions on an idle bot or coordinator saves the choice without sending a message. If a change is pending, resolve it before sending work from the task panel. Removing a bot returns its conversation to **Threads**.
 
-Each assignment with a preset starts a fresh worker. A named bot continues its own conversation. Select a preset on an individual assignment, a review or each checked task in a batch. Check the visible model, instructions and workspace before sending. You can override the model and workspace for a single task. Choose another available model explicitly if the saved one is offline. The coordinator and the selected worker see the role text. The other presets stay in the project.
+### Reuse a setup with a fresh worker
+
+Choose **New preset**. Give it a name, instructions, model and workspace preference. A new bot or preset starts with the coordinator’s model when available. Choose another account explicitly if the selected one is offline.
+
+**Permissions** normally follow the coordinator. Expand this section to choose a supported mode or **Start in Plan mode**. A worker cannot exceed the coordinator’s permissions. Text such as “leave files unchanged” is an instruction to the model. For approval prompts, select **Supervised**. See [permission modes](permission-modes.md).
+
+Choose **Save preset**. Use **Assign** to open a task with that setup, or pick it when delegating, requesting review or preparing a batch. For instance, **Bot · Reviewer** continues a conversation. **Worker · Reviewer** starts a fresh one. You can override settings for a single task. The coordinator and the selected worker see the role instructions for that assignment. Other saved presets stay out of their context. A request typed in chat can use a bot by name. Select a saved preset in the task panel to include its exact settings.
 
 ## Delegate, follow up and review
 
 - Under **My tasks**, choose **+** and save a title, notes and status. The task title is copied into a new delegation. Notes stay private by default. Choose **Include task notes** to copy them into the editable brief. Review the text before sending.
-- Under **Worker tasks**, choose **+** or **Delegate a task**. Write a brief. When the project has bots, **Assign to** lets you reuse one by name or choose **New worker**. A bot keeps its own model and conversation. Its assignment is tracked automatically. For a new worker, select a model and choose a shared folder or separate Git worktree. A worktree needs a Git repository with a commit. Generated branches use `yamare/` by default. Change it in **Settings → Worktrees → Branch prefix**. A new worker starts with **Track in My tasks** selected. Clear it for a one-off assignment. **Send to coordinator** asks the model to launch the worker. Confirm the actual model and worker in the resulting thread.
+- Under **Worker tasks**, choose **+** or **Delegate a task**. Write a brief. When the project has bots, **Assign to** lets you reuse one by name or choose **New worker**. A bot keeps its own model and conversation. Its assignment is tracked automatically. For a new worker, select a model and choose a shared folder or separate Git worktree. A worktree needs a Git repository with a commit. Generated branches use `yamare/` by default. Change it in **Settings → Worktrees → Branch prefix**. A new worker starts with **Track in My tasks** selected. Clear it for a one-off assignment with inherited permissions. Choosing explicit permissions or Plan mode keeps the assignment tracked so the server can check those choices before launch. **Send to coordinator** asks the model to launch the worker. Confirm the actual model and worker in the resulting thread.
 - Open a row to read the result, respond to a pending question, stop active work or follow up in the same worker conversation. **Request review…** asks for a fresh reviewer. Pick the reviewer’s provider and model separately. Use the original worker link and evidence to define what to check.
 - Tracked results move to **To Verify**. Check the output and reviewer’s evidence before changing the owner record to **Done**. A completed worker run can still leave unresolved work. A follow-up can make a previous review stale. The last review stays available while a replacement is running and survives a failed attempt. Interrupted or failed assignments need attention.
 - For workers started in chat, **Save checkpoint** creates an owner record. **Update checkpoint** refreshes a matching record. Full results stay in their threads. Saved evidence is limited to 4,000 characters for each worker and reviewer and is marked when excerpted.
@@ -59,7 +82,7 @@ Choose an available provider and model for each worker. Separate Git worktrees a
 
 **Send to coordinator** submits one request with the checked assignments. The coordinator asks for one worker per task. Check the actual models under **Worker tasks**. An agent can decline, reach a usage limit or omit a request. The matching tasks retain their results independently. If the coordinator finishes with no matching worker for a task, that task moves to **Needs You**. Inspect the conversation before clearing its request or trying again. An approved retry can still attach the result in a later turn on the same coordinator if it uses the original request ID.
 
-Yamare checks tracked worker launches through `delegate_task` against your requested provider, model and workspace. A mismatch blocks the launch. If a recorded worker differs from the request, you'll see a warning on the task. This check covers tracked assignments in Yamare. It cannot stop a model from using other tools allowed by its permissions. A separate worktree isolates file edits and still has access to your machine within the agent’s permissions.
+Yamare checks tracked worker launches through `delegate_task` against your requested provider, model, workspace and any explicit permission or Plan settings. A mismatch blocks the launch. If a recorded worker differs from the request, you'll see a warning on the task. This check covers tracked assignments in Yamare. It cannot stop a model from using other tools allowed by its permissions. A separate worktree isolates file edits and still has access to your machine within the agent’s permissions.
 
 ### Track a group of workers
 
@@ -77,7 +100,7 @@ To replace a long-running coordinator, open **Project instructions**, choose **N
 
 ## What persists
 
-Project instructions, documents, roles, tasks, decisions and evidence live in the environment hosting the project. Project agents receive shared instructions and knowledge, including delegated children. A text file is a snapshot. Replace it when its source changes. The project allows 16,000 instruction characters, up to 50 documents totaling 40,000 characters, 20 bots and 500 personal tasks.
+Project instructions, documents, roles, tasks, decisions and evidence live in the environment hosting the project. Project agents receive shared instructions and knowledge, including delegated children. A text file is a snapshot. Replace it when its source changes. The project allows 16,000 instruction characters, up to 50 documents totaling 40,000 characters, 20 bots, 30 presets and 500 personal tasks.
 
 Context changes apply to later turns. Deleting a note cannot recall earlier input already sent to a provider. Restarting Yamare can recover links to assignments without replaying the send. Keep credentials and unrelated private data out of project knowledge. See [privacy](privacy.md).
 

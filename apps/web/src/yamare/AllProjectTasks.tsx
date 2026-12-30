@@ -31,7 +31,12 @@ import { useReadProjectSpace } from "./projectSpace";
 import { GroupedTaskList, type TaskListView } from "./TaskList";
 import { indexedTasks, taskPages, type IndexedTask, type TaskPage } from "./taskIndex";
 import { useWorkspaceAction } from "./useWorkspaceAction";
-import { openIndexedTask, showTaskDock, type TaskDockState } from "./workspace";
+import {
+  openIndexedTask,
+  revealWorkspaceChat,
+  showTaskDock,
+  type TaskDockState,
+} from "./workspace";
 
 const taskPage = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "project-space:task-index",
@@ -160,8 +165,9 @@ export function AllProjectTasks({
   const open = async (row: IndexedTask) => {
     if (row.source.kind === "workers") {
       const thread = scopeThreadRef(row.ref.environmentId, row.source.threadId);
-      if (window.matchMedia("(max-width: 1023px)").matches) showTaskDock(null);
-      await navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(thread) });
+      await revealWorkspaceChat(() =>
+        navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(thread) }),
+      );
       return;
     }
     const space = await inspect(row.ref);

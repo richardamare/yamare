@@ -279,6 +279,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   projectTaskBatches: Schema.optionalKey(Schema.Boolean),
   /** Remembers project-specific model, instructions and workspace choices for new workers. */
   projectWorkerPresets: Schema.optionalKey(Schema.Boolean),
+  /** Tracked project workers enforce owner-selected permissions and Plan mode before launch. */
+  projectWorkerModes: Schema.optionalKey(Schema.Boolean),
   /** Serves a compact, read-only task overview for visible projects. */
   projectTaskIndex: Schema.optionalKey(Schema.Boolean),
   /** Honors the saved `telemetryTier` and serves `server.setTelemetryTier`. */

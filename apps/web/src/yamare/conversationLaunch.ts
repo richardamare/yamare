@@ -2,6 +2,7 @@ import { scopedProjectKey } from "@t3tools/client-runtime/environment";
 import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Schema from "effect/Schema";
 
 import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
@@ -15,6 +16,7 @@ const PendingLaunch = Schema.NullOr(
     title: Schema.String,
     provider: Schema.String,
     model: Schema.String,
+    runtimeMode: Schema.optional(RuntimeMode),
   }),
 );
 
@@ -26,6 +28,7 @@ export function beginConversationLaunch(
   role: "coordinator" | "assistant",
   title: string,
   model: ModelSelection,
+  runtimeMode?: RuntimeMode,
 ) {
   const key = `yamare:pending-launch:v1:${scopedProjectKey(ref)}:${role}`;
   const previous = readLocalStorageValue(key, null, PendingLaunch);
@@ -34,7 +37,8 @@ export function beginConversationLaunch(
     previous.revision === revision &&
     previous.title === title &&
     previous.provider === model.instanceId &&
-    previous.model === model.model
+    previous.model === model.model &&
+    previous.runtimeMode === runtimeMode
       ? previous
       : {
           commandId: CommandId.make(randomUUID()),
@@ -43,6 +47,7 @@ export function beginConversationLaunch(
           title,
           provider: model.instanceId,
           model: model.model,
+          runtimeMode,
         };
   if (pending !== previous) writeLocalStorageValue(key, pending, null, PendingLaunch);
   return {

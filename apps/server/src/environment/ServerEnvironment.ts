@@ -343,6 +343,7 @@ export const make = Effect.gen(function* () {
       agentFeedback: false,
       projectTaskBatches: true,
       projectWorkerPresets: true,
+      projectWorkerModes: true,
       projectTaskIndex: true,
       cloudMintKeyManifests: true,
       telemetryTiers: true,

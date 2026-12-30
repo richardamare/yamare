@@ -26,6 +26,12 @@ import { cn } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { useUiStateStore } from "~/uiStateStore";
 import { RoleStarters } from "./RoleStarters";
+import {
+  ConversationAccess,
+  ConversationSettings,
+  useConversationAccess,
+} from "./ConversationControls";
+import { useRoleThread } from "./useLinkedThread";
 import { EditorDialog } from "./EditorDialog";
 import { sameBot, sameProjectSettings } from "./editorSnapshot";
 import { KnowledgeEditor, validKnowledge } from "./KnowledgeEditor";
@@ -33,17 +39,18 @@ import { ModelField, SELECT_STYLE, useModelChoice } from "./ModelField";
 import { BOT_COLORS, BotMark, ProjectMark } from "./ProjectMark";
 import type { EditorProps } from "./WorkspaceDialog";
 import { useProjectActions } from "./projectSpace";
-import { followProjectTasks, showTaskDock } from "./workspace";
+import { revealWorkspaceChat } from "./workspace";
 
-function useFocusProject(project: ScopedProjectRef) {
+function useOpenProjectChat(project: ScopedProjectRef) {
   const groups = useSidebarProjectGroups();
   const group = groups.find((candidate) =>
     candidate.memberProjectRefs.some((ref) => scopedProjectKey(ref) === scopedProjectKey(project)),
   );
-  return () => {
-    if (group) useUiStateStore.getState().setSidebarProjectScopeKeys([group.projectKey]);
-    followProjectTasks(project);
-  };
+  return (open: () => Promise<void>) =>
+    revealWorkspaceChat(() => {
+      if (group) useUiStateStore.getState().setSidebarProjectScopeKeys([group.projectKey]);
+      return open();
+    }, project);
 }
 
 function useRoleConversations(project: ScopedProjectRef, space: EditorProps["space"]) {
@@ -83,14 +90,20 @@ export function ProjectEditor({
   close,
   reading,
   setReading,
+  suggestedCoordinator,
+  setup,
 }: EditorProps & {
   reading: boolean;
   setReading: (reading: boolean) => void;
+  suggestedCoordinator: ThreadId | undefined;
+  setup: "start" | "choose" | undefined;
 }) {
   const gt = useGT();
-  const focusProject = useFocusProject(project);
+  const openChat = useOpenProjectChat(project);
   const actions = useProjectActions(project.environmentId);
-  const model = useModelChoice(project);
+  const currentCoordinator = useRoleThread(project, space.coordinatorThreadId);
+  const model = useModelChoice(project, currentCoordinator && currentCoordinator.modelSelection);
+  const access = useConversationAccess(project, model, currentCoordinator?.runtimeMode);
   const openDraft = useNewThreadHandler();
   // Compare the revision we actually edited, even after an unrelated task refreshes the query.
   const [base] = useState(space);
@@ -99,36 +112,57 @@ export function ProjectEditor({
   const [role, setRole] = useState(base.coordinatorInstructions ?? "");
   const [instructions, setInstructions] = useState(base.instructions);
   const [knowledge, setKnowledge] = useState(base.knowledge);
-  const initialCoordinator =
-    base.coordinatorThreadId ?? (base.archivedCoordinatorThreadId ? "archived" : "new");
+  const threads = useRoleConversations(project, space);
+  const [initialCoordinator] = useState<ThreadId | "new" | "none" | "archived">(
+    () =>
+      base.coordinatorThreadId ??
+      (base.archivedCoordinatorThreadId
+        ? "archived"
+        : (threads.find((thread) => thread.id === suggestedCoordinator)?.id ??
+          (setup ? "new" : "none"))),
+  );
   const [coordinator, setCoordinator] = useState<ThreadId | "new" | "none" | "archived">(
     initialCoordinator,
   );
+  const canStartChat =
+    setup === "start" && !base.coordinatorThreadId && !base.archivedCoordinatorThreadId;
+  const firstChat = canStartChat && !threads.length && coordinator === "new";
+  const starting = coordinator === "new" || (canStartChat && coordinator === "none");
+  const pickedSettings = model.picked || access.picked !== null;
+  const invalidSettings = starting && (model.selection ? !access.selected : pickedSettings);
   const stale = !sameProjectSettings(base, space);
   const dirty =
     coordinator !== initialCoordinator ||
     knowledge !== base.knowledge ||
     instructions !== base.instructions ||
     role !== (base.coordinatorInstructions ?? "") ||
-    (coordinator === "new" && model.picked);
-  const threads = useRoleConversations(project, space);
+    (starting && pickedSettings);
+  const selectedThread = threads.find((thread) => thread.id === coordinator);
+  const adopting = !!selectedThread && selectedThread.id !== base.coordinatorThreadId;
   const creating = coordinator === "new" && model.selection !== null;
-  const missingReplacement = coordinator === "new" && !creating && !!base.coordinatorThreadId;
+  const missingReplacement =
+    coordinator === "new"
+      ? !creating && !!base.coordinatorThreadId
+      : coordinator !== "none" &&
+        coordinator !== "archived" &&
+        coordinator !== base.coordinatorThreadId &&
+        !selectedThread;
   const busy = operation.busy || reading;
-  const save = async () => {
-    if (missingReplacement || problem || stale) return;
+  const save = async (ordinary = false) => {
+    if (missingReplacement || invalidSettings || problem || stale) return;
     const content = {
       ...space,
       instructions: instructions.trim(),
       coordinatorInstructions: role.trim(),
       knowledge: knowledge.map((doc) => ({ ...doc, title: doc.title.trim() })),
       coordinatorThreadId:
-        coordinator === "new" || coordinator === "none" || coordinator === "archived"
+        ordinary || coordinator === "new" || coordinator === "none" || coordinator === "archived"
           ? null
           : coordinator,
     };
     let id = content.coordinatorThreadId;
-    if (creating && model.selection) {
+    if (!ordinary && creating && model.selection) {
+      if (!access.selected) return;
       const firstTitle = gt`Coordinator · ${{ project: title }}`;
       const used = new Set(threads.map((thread) => thread.title));
       let conversation = firstTitle;
@@ -140,18 +174,30 @@ export function ProjectEditor({
         conversation,
         model.selection,
         (threadId) => ({ ...content, coordinatorThreadId: threadId }),
+        access.selected.mode,
       );
     } else {
       await actions.update(space, content, coordinator === "none");
     }
-    focusProject();
     close();
     if (id === null) {
-      await openDraft(project, { environmentSelection: "manual" });
+      if (!ordinary && setup !== "start") return;
+      await openChat(async () => {
+        await openDraft(project, {
+          environmentSelection: "manual",
+          ...(starting && model.selection && access.selected
+            ? {
+                initialSettings: {
+                  modelSelection: model.selection,
+                  runtimeMode: access.selected.mode,
+                },
+              }
+            : {}),
+        });
+      });
     } else {
-      if (id !== base.coordinatorThreadId)
-        showTaskDock(project, space.tasks.length ? "mine" : "workers");
-      await actions.go(id);
+      const threadId = id;
+      await openChat(() => actions.go(threadId));
     }
   };
   return (
@@ -164,50 +210,73 @@ export function ProjectEditor({
           </span>
         </DialogTitle>
         <DialogDescription>
-          <T>The coordinator keeps decisions in one conversation and tracks work you delegate.</T>
+          <T>
+            Use one main thread for decisions and delegation. You can also start with regular
+            threads and choose a coordinator later.
+          </T>
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         {problem}
         <fieldset className="space-y-5" disabled={!actions.canEdit || busy}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label
-              className={cn(
-                "grid min-w-0 content-start gap-1.5 text-sm font-medium",
-                coordinator !== "new" && "sm:col-span-2",
-              )}
-            >
-              <T>Coordinator</T>
-              <select
-                aria-label={gt`Coordinator conversation`}
-                className={SELECT_STYLE}
-                value={coordinator}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setCoordinator(
-                    threads.find((thread) => thread.id === value)?.id ??
-                      (value === "new" || value === "archived" ? value : "none"),
-                  );
-                }}
-              >
-                <option value="new">{gt`New conversation`}</option>
-                {base.archivedCoordinatorThreadId && (
-                  <option value="archived">{gt`Keep archived coordinator`}</option>
+          <div className={cn("grid gap-3", !firstChat && "sm:grid-cols-2")}>
+            {!firstChat && (
+              <label
+                className={cn(
+                  "grid min-w-0 content-start gap-1.5 text-sm font-medium",
+                  !starting && "sm:col-span-2",
                 )}
-                {base.coordinatorThreadId &&
-                  !threads.some(({ id }) => id === base.coordinatorThreadId) && (
-                    <option value={base.coordinatorThreadId}>{gt`Current coordinator`}</option>
+              >
+                <T>Coordinator</T>
+                <select
+                  aria-label={gt`Coordinator conversation`}
+                  className={SELECT_STYLE}
+                  value={coordinator}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setCoordinator(
+                      threads.find((thread) => thread.id === value)?.id ??
+                        (value === "new" || value === "archived" ? value : "none"),
+                    );
+                  }}
+                >
+                  <option value="new">{gt`New conversation`}</option>
+                  {base.archivedCoordinatorThreadId && (
+                    <option value="archived">{gt`Keep archived coordinator`}</option>
                   )}
-                {threads.map((thread) => (
-                  <option key={thread.id} value={thread.id}>
-                    {thread.title}
-                  </option>
-                ))}
-                <option value="none">{gt`Set up later`}</option>
-              </select>
-            </label>
-            {coordinator === "new" && <ModelField {...model} label={gt`Coordinator model`} />}
+                  {base.coordinatorThreadId &&
+                    !threads.some(({ id }) => id === base.coordinatorThreadId) && (
+                      <option value={base.coordinatorThreadId}>{gt`Current coordinator`}</option>
+                    )}
+                  {threads.map((thread) => (
+                    <option key={thread.id} value={thread.id}>
+                      {thread.title}
+                    </option>
+                  ))}
+                  <option value="none">{gt`Set up later`}</option>
+                </select>
+              </label>
+            )}
+            {starting && (
+              <ModelField {...model} label={canStartChat ? gt`Model` : gt`Coordinator model`} />
+            )}
           </div>
+          {starting && model.selection && <ConversationAccess access={access} />}
+          {adopting && (
+            <p className="text-xs text-muted-foreground">
+              <T>
+                This thread keeps its messages, model and permissions. It becomes the main
+                conversation for this project.
+              </T>
+            </p>
+          )}
+          {selectedThread && (
+            <ConversationSettings
+              thread={selectedThread}
+              entries={model.entries}
+              canOpen={!dirty && selectedThread.id === base.coordinatorThreadId}
+            />
+          )}
           {space.tasks.length > 0 &&
             coordinator !== "none" &&
             coordinator !== "archived" &&
@@ -274,6 +343,17 @@ export function ProjectEditor({
         <SaveError error={operation.error} stale={stale && !operation.busy} />
       </DialogPanel>
       <DialogFooter>
+        {actions.canEdit && canStartChat && creating && (
+          <Button
+            type="button"
+            className="me-auto"
+            variant="outline"
+            disabled={busy || stale || !!problem || !access.selected || !validKnowledge(knowledge)}
+            onClick={() => void operation.run(() => save(true))}
+          >
+            <T>Start a regular chat</T>
+          </Button>
+        )}
         <Button type="button" variant="ghost-muted" disabled={busy} onClick={close}>
           {actions.canEdit ? gt`Cancel` : gt`Close`}
         </Button>
@@ -281,11 +361,22 @@ export function ProjectEditor({
           <Button
             type="button"
             disabled={
-              busy || stale || !!problem || missingReplacement || !validKnowledge(knowledge)
+              busy ||
+              stale ||
+              !!problem ||
+              missingReplacement ||
+              invalidSettings ||
+              !validKnowledge(knowledge)
             }
-            onClick={() => void operation.run(save)}
+            onClick={() => void operation.run(() => save())}
           >
-            {operation.busy ? gt`Saving…` : creating ? gt`Create coordinator` : gt`Save changes`}
+            {operation.busy
+              ? gt`Saving…`
+              : creating
+                ? gt`Create coordinator`
+                : adopting
+                  ? gt`Use this thread`
+                  : gt`Save changes`}
           </Button>
         )}
       </DialogFooter>
@@ -306,7 +397,7 @@ export function BotEditor({
 }) {
   const gt = useGT();
   const actions = useProjectActions(project.environmentId);
-  const focusProject = useFocusProject(project);
+  const openChat = useOpenProjectChat(project);
   const [base] = useState(space);
   const current = base.assistants.find((item) => item.threadId === threadId);
   const choices = useRoleConversations(project, space).filter(
@@ -320,17 +411,26 @@ export function BotEditor({
     current?.color ?? BOT_COLORS[base.assistants.length % BOT_COLORS.length] ?? "violet";
   const [color, setColor] = useState(initialColor);
   const [confirming, setConfirming] = useState(false);
-  const model = useModelChoice(project);
+  const existing = useRoleThread(project, threadId ?? null);
+  const coordinator = useRoleThread(project, space.coordinatorThreadId);
+  const model = useModelChoice(project, coordinator && coordinator.modelSelection);
+  const access = useConversationAccess(project, model, coordinator?.runtimeMode);
   const stale = !sameBot(base, space, threadId) || (!!chosenThread && !linked);
   const dirty =
     !!chosenThread ||
     color !== initialColor ||
     name !== (current?.name ?? "") ||
     instructions !== (current?.instructions ?? "") ||
-    model.picked;
+    model.picked ||
+    access.picked !== null;
   const busy = operation.busy;
   const disabled = !actions.canEdit || busy || stale || !!problem;
   const full = !current && space.assistants.length >= PROJECT_SPACE_MAX_ASSISTANTS;
+  const duplicate =
+    space.assistants.some(
+      (other) =>
+        other.threadId !== threadId && other.name.toLowerCase() === name.trim().toLowerCase(),
+    ) && name.trim() !== current?.name;
   const bot = (id: ThreadId): ProjectSpaceAssistant => ({
     threadId: id,
     name: name.trim(),
@@ -352,10 +452,9 @@ export function BotEditor({
         ...space,
         assistants: [...space.assistants, bot(chosenThread)],
       });
-      focusProject();
       close();
-      await actions.go(chosenThread);
-    } else if (model.selection) {
+      await openChat(() => actions.go(chosenThread));
+    } else if (model.selection && access.selected) {
       const id = await actions.createConversation(
         space,
         "assistant",
@@ -365,10 +464,10 @@ export function BotEditor({
           ...space,
           assistants: [...space.assistants, bot(newId)],
         }),
+        access.selected.mode,
       );
-      focusProject();
       close();
-      await actions.go(id);
+      await openChat(() => actions.go(id));
     }
   };
   const remove = async () => {
@@ -442,7 +541,20 @@ export function BotEditor({
               <T>This bot keeps the selected conversation’s model and history.</T>
             </p>
           )}
-          {!current && !chosenThread && <ModelField {...model} label={gt`Model`} />}
+          {existing && (
+            <ConversationSettings
+              thread={existing}
+              entries={model.entries}
+              canOpen={!dirty && !confirming}
+            />
+          )}
+          {linked && <ConversationSettings thread={linked} entries={model.entries} />}
+          {!current && !chosenThread && (
+            <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
+              <ModelField {...model} label={gt`Model`} />
+              {model.selection && <ConversationAccess access={access} />}
+            </div>
+          )}
           {!current && !instructions.trim() && (
             <RoleStarters
               choose={(label, role) => {
@@ -475,6 +587,11 @@ export function BotEditor({
             <T>You’ve reached this project’s bot limit.</T>
           </p>
         )}
+        {duplicate && (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            <T>Choose a different bot name.</T>
+          </p>
+        )}
         <SaveError error={operation.error} stale={stale && !busy} />
       </DialogPanel>
       <DialogFooter>
@@ -500,7 +617,13 @@ export function BotEditor({
         {!confirming && actions.canEdit && (
           <Button
             type="button"
-            disabled={disabled || !name.trim() || full || (!current && !linked && !model.selection)}
+            disabled={
+              disabled ||
+              !name.trim() ||
+              full ||
+              duplicate ||
+              (!current && !linked && (!model.selection || !access.selected))
+            }
             onClick={() => void operation.run(save)}
           >
             {current ? gt`Save changes` : gt`Create bot`}

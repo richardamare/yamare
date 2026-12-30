@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { observeResize } from "../lib/observeResize";
 
@@ -40,9 +41,13 @@ export function isComposerCompact(input: CompactComposerInput): boolean {
   );
 }
 
-/* Chats whose composer can rest as the compact row, by scoped thread key: bot chats, marked by their header. */
-const compactChats = new Map<string, number>();
+// The main decision thread keeps the native composer. Only specialist bots collapse.
+const roleChats = new Map<string, { count: number; coordinators: number }>();
 const listeners = new Set<() => void>();
+
+export function isAgentConversation(ref: ScopedThreadRef) {
+  return roleChats.has(scopedThreadKey(ref));
+}
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -51,32 +56,73 @@ function subscribe(listener: () => void) {
   };
 }
 
-function setCompactChat(threadKey: string, delta: 1 | -1) {
-  const count = (compactChats.get(threadKey) ?? 0) + delta;
-  if (count > 0) compactChats.set(threadKey, count);
-  else compactChats.delete(threadKey);
+// Use the chat's own model picker so provider changes, unsent drafts and permission limits
+// follow the same rules as when the owner opens it from the composer.
+let requestedPicker: { key: string } | null = null;
+export function requestAgentPicker(ref: ScopedThreadRef) {
+  const request = { key: scopedThreadKey(ref) };
+  requestedPicker = request;
+  for (const listener of listeners) listener();
+  // An unavailable or closed conversation must not open a picker much later.
+  window.setTimeout(() => {
+    if (requestedPicker === request) requestedPicker = null;
+  }, 5000);
+}
+
+export function useRequestedAgentPicker(
+  environmentId: EnvironmentId,
+  threadId: ThreadId | null,
+  open: () => void,
+) {
+  const key = threadId ? scopedThreadKey(scopeThreadRef(environmentId, threadId)) : null;
+  const request = useSyncExternalStore(
+    subscribe,
+    () => (requestedPicker?.key === key ? requestedPicker : null),
+    () => null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- consume one explicit navigation request after the dialog closes and the destination composer mounts
+  useEffect(() => {
+    if (!request) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (requestedPicker !== request) return;
+      requestedPicker = null;
+      open();
+      for (const listener of listeners) listener();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [request, open]);
+}
+
+function registerChat(threadKey: string, coordinator: boolean, delta: 1 | -1) {
+  const current = roleChats.get(threadKey) ?? { count: 0, coordinators: 0 };
+  const count = current.count + delta;
+  if (count > 0)
+    roleChats.set(threadKey, {
+      count,
+      coordinators: current.coordinators + (coordinator ? delta : 0),
+    });
+  else roleChats.delete(threadKey);
   for (const listener of listeners) listener();
 }
 
-/** While mounted, the chat's composer can rest as the compact row; null marks nothing. */
-export function useCompactComposerChat(threadKey: string | null): void {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the chat in the module store the composer reads
+export function useRegisterProjectChat(threadKey: string | null, coordinator: boolean): void {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the visible role without loading the project on each chat render
   useEffect(() => {
     if (threadKey === null) return;
-    setCompactChat(threadKey, 1);
-    return () => setCompactChat(threadKey, -1);
-  }, [threadKey]);
+    registerChat(threadKey, coordinator, 1);
+    return () => registerChat(threadKey, coordinator, -1);
+  }, [threadKey, coordinator]);
 }
 
-export function useIsCompactComposerChat(
-  environmentId: EnvironmentId,
-  threadId: ThreadId | null,
-): boolean {
-  const threadKey = threadId ? scopedThreadKey(scopeThreadRef(environmentId, threadId)) : null;
+export function useProjectChatRole(environmentId: EnvironmentId, threadId: ThreadId | null) {
+  const key = threadId ? scopedThreadKey(scopeThreadRef(environmentId, threadId)) : null;
   return useSyncExternalStore(
     subscribe,
-    () => threadKey !== null && compactChats.has(threadKey),
-    () => false,
+    () => {
+      const chat = key && roleChats.get(key);
+      return chat ? (chat.coordinators ? "coordinator" : "bot") : null;
+    },
+    () => null,
   );
 }
 

@@ -3777,15 +3777,6 @@ const make = Effect.gen(function* () {
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
         skipAdvertisedModelCheck: isRetryOfAcceptedDelegation,
       });
-      if (!isRetryOfAcceptedDelegation) {
-        yield* checkAssignment({
-          threadId: parent.thread.id,
-          runId: parentRun.id,
-          key: input.clientRequestId,
-          model: target.modelSelection,
-          isolation: input.isolation ?? "shared",
-        });
-      }
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,
@@ -3795,6 +3786,17 @@ const make = Effect.gen(function* () {
         parent.thread.interactionMode,
         input.interactionMode,
       );
+      if (!isRetryOfAcceptedDelegation) {
+        yield* checkAssignment({
+          threadId: parent.thread.id,
+          runId: parentRun.id,
+          key: input.clientRequestId,
+          model: target.modelSelection,
+          isolation: input.isolation ?? "shared",
+          runtimeMode,
+          interactionMode,
+        });
+      }
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       const childRepositories = Effect.fn("OrchestratorMcpService.childRepositories")(function* () {
         const repositories = yield* threadLaunch

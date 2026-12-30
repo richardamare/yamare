@@ -6,6 +6,7 @@ import {
   restoreUnsentAssignments,
   taskBrief,
   updateTask,
+  workerModes,
 } from "@t3tools/client-runtime/yamare/worker-tasks";
 import {
   PROJECT_SPACE_MAX_TASKS,
@@ -17,6 +18,7 @@ import {
   type ProjectTaskDispatch,
   type ProjectTaskTarget,
   type ProjectWorkerPreset,
+  type WorkerModes,
 } from "@t3tools/contracts/projectSpace";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
@@ -28,15 +30,18 @@ import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
 import { newMessageId, randomUUID } from "~/lib/utils";
 import { useLinkedThread } from "./useLinkedThread";
-import { ModelField, SELECT_STYLE, useModelChoice } from "./ModelField";
+import { ModelField, useModelChoice } from "./ModelField";
+import { ConversationSettings } from "./ConversationControls";
 import type { EditorProps, TaskIntent } from "./TaskEditor";
-import { WorkerPresetPicker } from "./WorkerPresetPicker";
+import { AssigneeField, WorkerPresetPicker } from "./WorkerPresetPicker";
+import { WorkerAccess, workerModesAvailable } from "./WorkerAccess";
 import { BatchForm } from "./BatchForm";
 import { HandoffForm } from "./HandoffForm";
 import { TaskHeading } from "./TaskHeading";
 import { newSendAttempt, useProjectActions } from "./projectSpace";
 import { useWorkspaceAction } from "./useWorkspaceAction";
-import { showWorkspaceDialog } from "./workspace";
+import { usePendingSettings } from "./roleSettings";
+import { showWorkspaceDialog, type AssignmentChoice } from "./workspace";
 
 function useCoordinatorSend(
   { project, space, close, open, refresh }: EditorProps,
@@ -50,6 +55,7 @@ function useCoordinatorSend(
     coordinator ? scopeThreadRef(project.environmentId, coordinator) : null,
   );
   const actions = useProjectActions(project.environmentId);
+  const pending = usePendingSettings(shell);
   const operation = useWorkspaceAction("task");
   const attempt = useRef<ReturnType<typeof newSendAttempt> | null>(null);
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -67,11 +73,13 @@ function useCoordinatorSend(
       ? gt`The project changed. Copy your edits and reopen this task.`
       : unavailable
         ? gt`Set up a coordinator before sending work.`
-        : waiting
-          ? gt`The coordinator is waiting for an answer. Open its conversation to respond.`
-          : shell && isThreadRunWorking(shell)
-            ? gt`Wait for the coordinator to finish its turn, or send a message in the conversation.`
-            : null;
+        : pending
+          ? gt`The coordinator has pending changes to its model or permissions. Resolve them in the conversation first.`
+          : waiting
+            ? gt`The coordinator is waiting for an answer. Open its conversation to respond.`
+            : shell && isThreadRunWorking(shell)
+              ? gt`Wait for the coordinator to finish its turn, or send a message in the conversation.`
+              : null;
 
   async function send(
     makeBrief: (id: string) => string,
@@ -114,7 +122,14 @@ function useCoordinatorSend(
       saved = await actions.update(base, content);
     }
     const unsent = await actions
-      .message(project.projectId, coordinator, text, current, saved.revision)
+      .message(
+        project.projectId,
+        coordinator,
+        text,
+        current,
+        saved.revision,
+        records[0]?.targetThreadId,
+      )
       .catch((cause: unknown) => {
         setUnconfirmed(true);
         refresh();
@@ -160,12 +175,12 @@ function useCoordinatorSend(
         {unavailable && (
           <Button
             variant="outline"
-            onClick={() => showWorkspaceDialog({ kind: "project", ref: project })}
+            onClick={() => showWorkspaceDialog({ kind: "project", ref: project, setup: "choose" })}
           >
             <T>Set up coordinator</T>
           </Button>
         )}
-        {!unavailable && coordinator && (waiting || unconfirmed) && (
+        {!unavailable && coordinator && (waiting || unconfirmed || pending) && (
           <Button size="sm" variant="outline" onClick={() => open(coordinator)}>
             <T>Open coordinator</T>
           </Button>
@@ -185,49 +200,69 @@ export function WorkerEditor({
   const { project, space, close } = props;
   const { from, worker, review } = intent;
   const delivery = useCoordinatorSend(props, intent.saved ?? space);
-  const agent = useModelChoice(project, delivery.shell?.modelSelection);
-  const [preset, setPreset] = useState<ProjectWorkerPreset>();
-  const [pickedBot, setPickedBot] = useState<ThreadId | null>(null);
+  const [choice, setChoice] = useState<AssignmentChoice | undefined>(intent.choice);
+  const preset =
+    choice?.kind === "preset"
+      ? delivery.base.workerPresets?.find((item) => item.id === choice.id)
+      : undefined;
+  const agent = useModelChoice(project, delivery.shell?.modelSelection ?? null, preset);
   const previous = worker?.threadId ?? from?.threadId ?? null;
-  const target = previous ?? pickedBot;
+  const target = previous ?? (choice?.kind === "bot" ? choice.threadId : null);
   const targetShell = useLinkedThread(
     target ? scopeThreadRef(project.environmentId, target) : null,
   );
   const bot = delivery.base.assistants.find(({ threadId }) => threadId === target);
   const following = !!previous && !review;
   const direct = !!target && !review;
+  const pending = usePendingSettings(direct ? targetShell : null);
   const [title, setTitle] = useState(() => {
     const task = from?.title ?? worker?.title ?? "";
     return (review ? gt`Review · ${{ task }}` : task).slice(0, titleLimit);
   });
   // Existing notes stay personal when continuing a worker or asking a separate reviewer.
   const [description, setDescription] = useState("");
-  const [isolated, setIsolated] = useState(false);
+  const [isolated, setIsolated] = useState(preset?.isolation === "worktree");
+  const [modes, setModes] = useState<WorkerModes>(() => workerModes(preset));
+  const limits = agent.modesEnabled
+    ? { coordinator: delivery.shell, policy: agent.policy }
+    : undefined;
+  const valid = direct || workerModesAvailable(modes, limits, agent.entries, agent.selection);
+  const requireTracking = !direct && !!(modes.runtimeMode || modes.interactionMode);
+  const choosePreset = (next: ProjectWorkerPreset | undefined) => {
+    setModes(workerModes(next));
+    setChoice(next ? { kind: "preset", id: next.id } : undefined);
+    agent.setPicked(next ?? null);
+    setIsolated(next?.isolation === "worktree");
+  };
   const [track, setTrack] = useState(true);
-  const keep = track || !!bot;
-  const error =
-    (review || worker || target) &&
-    (!target ||
-      !targetShell ||
-      targetShell.archivedAt ||
-      targetShell.projectId !== project.projectId ||
-      (bot
-        ? targetShell.lineage.relationshipToParent === "subagent" || !!targetShell.delegatedFrom
-        : targetShell.lineage.relationshipToParent !== "subagent") ||
-      delivery.base.coordinatorThreadId === target)
-      ? gt`This worker is unavailable. Reopen its thread and check its project before continuing.`
-      : targetShell &&
-          (targetShell.hasPendingApprovals ||
-            targetShell.hasPendingUserInput ||
-            targetShell.pendingSubagentRequest ||
-            isThreadRunWorking(targetShell))
-        ? gt`This worker is still active. Open its thread to see what it needs.`
-        : keep && !from && delivery.base.tasks.length >= PROJECT_SPACE_MAX_TASKS
-          ? gt`This project has reached its task limit.`
-          : null;
+  const keep = track || !!bot || requireTracking;
+  const error = pending
+    ? gt`This conversation has pending changes to its model or permissions. Resolve them before sending the task.`
+    : (choice?.kind === "preset" && !preset) || (choice?.kind === "bot" && !bot)
+      ? gt`This assignment is unavailable. Choose a different worker or bot.`
+      : (review || worker || target) &&
+          (!target ||
+            !targetShell ||
+            targetShell.archivedAt ||
+            targetShell.projectId !== project.projectId ||
+            (bot
+              ? targetShell.lineage.relationshipToParent === "subagent" ||
+                !!targetShell.delegatedFrom
+              : targetShell.lineage.relationshipToParent !== "subagent") ||
+            delivery.base.coordinatorThreadId === target)
+        ? gt`This worker is unavailable. Reopen its thread and check its project before continuing.`
+        : targetShell &&
+            (targetShell.hasPendingApprovals ||
+              targetShell.hasPendingUserInput ||
+              targetShell.pendingSubagentRequest ||
+              isThreadRunWorking(targetShell))
+          ? gt`This worker is still active. Open its thread to see what it needs.`
+          : keep && !from && delivery.base.tasks.length >= PROJECT_SPACE_MAX_TASKS
+            ? gt`This project has reached its task limit.`
+            : null;
 
   const submit = async () => {
-    if (error || (!direct && !agent.selection)) return;
+    if (error || !valid || (!direct && !agent.selection)) return;
     const now = new Date().toISOString();
     const task =
       from ??
@@ -245,6 +280,7 @@ export function WorkerEditor({
     const requested: ProjectTaskTarget | undefined =
       !direct && agent.selection
         ? {
+            ...workerModes(modes),
             instanceId: agent.selection.instanceId,
             model: agent.selection.model,
             isolation: isolated ? "worktree" : "shared",
@@ -259,6 +295,7 @@ export function WorkerEditor({
           ...(!direct && preset ? { workerInstructions: preset.instructions } : {}),
           requestId,
           environmentId: project.environmentId,
+          ...workerModes(requested),
           isolation: requested?.isolation ?? "shared",
           ...(target && review ? { reviewOf: target } : {}),
           ...(target && direct
@@ -283,7 +320,7 @@ export function WorkerEditor({
     <div className="space-y-4 p-2">
       <TaskHeading
         title={
-          review ? gt`Request independent review` : following ? gt`Follow up` : gt`New worker task`
+          review ? gt`Request independent review` : following ? gt`Follow up` : gt`Delegate a task`
         }
         busy={delivery.busy}
         close={close}
@@ -299,8 +336,19 @@ export function WorkerEditor({
             onChange={(event) => setTitle(event.target.value)}
           />
         </label>
+        {!previous && !review && (
+          <AssigneeField
+            assistants={delivery.base.assistants}
+            presets={delivery.base.workerPresets}
+            choice={choice}
+            choose={(next) => {
+              if (next?.kind === "bot") setChoice(next);
+              else choosePreset(delivery.base.workerPresets?.find(({ id }) => id === next?.id));
+            }}
+          />
+        )}
         <label className="grid gap-1.5 text-sm font-medium">
-          {review ? gt`Review criteria` : gt`Instructions for the worker`}
+          {review ? gt`Review criteria` : bot ? gt`Instructions` : gt`Instructions for the worker`}
           <Textarea
             rows={5}
             value={description}
@@ -320,48 +368,26 @@ export function WorkerEditor({
             <T>Include task notes</T>
           </Button>
         )}
-        {!previous && !review && delivery.base.assistants.length > 0 && (
-          <label className="grid gap-1.5 text-sm font-medium">
-            <T>Assign to</T>
-            <select
-              aria-label={gt`Assign to`}
-              className={SELECT_STYLE}
-              value={pickedBot ?? ""}
-              onChange={(event) => {
-                const id = delivery.base.assistants.find(
-                  (item) => item.threadId === event.target.value,
-                );
-                setPickedBot(id?.threadId ?? null);
-              }}
-            >
-              <option value="">{gt`New worker`}</option>
-              {delivery.base.assistants.map((item) => (
-                <option key={item.threadId} value={item.threadId}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {direct && targetShell && (
-          <p className="flex flex-wrap gap-1 text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">{bot?.name ?? targetShell.title}</span>
-            <span>·</span>
-            <span className="break-all">{targetShell.modelSelection.model}</span>
-          </p>
+        {direct && targetShell && !error && (
+          <ConversationSettings thread={targetShell} entries={agent.entries} />
         )}
         {!direct && (
           <>
-            <WorkerPresetPicker
-              presets={delivery.base.workerPresets}
-              selected={preset}
-              pick={(next) => {
-                setPreset(next);
-                agent.setPicked(next ?? null);
-                setIsolated(next?.isolation === "worktree");
-              }}
-            />
+            {review && (
+              <WorkerPresetPicker
+                presets={delivery.base.workerPresets}
+                selected={preset}
+                pick={choosePreset}
+              />
+            )}
             <ModelField {...agent} label={review ? gt`Reviewer model` : gt`Worker model`} />
+            <WorkerAccess
+              limits={limits}
+              models={agent.entries}
+              model={agent.selection}
+              modes={modes}
+              change={setModes}
+            />
           </>
         )}
         {!direct && (
@@ -380,9 +406,14 @@ export function WorkerEditor({
             <input
               type="checkbox"
               checked={keep}
+              disabled={requireTracking}
               onChange={(event) => setTrack(event.target.checked)}
             />
-            <T>Track in My tasks</T>
+            {requireTracking ? (
+              <T>Tracked in My tasks to verify the worker settings</T>
+            ) : (
+              <T>Track in My tasks</T>
+            )}
           </label>
         )}
       </fieldset>
@@ -390,7 +421,7 @@ export function WorkerEditor({
         {review
           ? gt`The coordinator will ask a fresh worker to verify the original conversation and evidence. Your notes stay private. Track the review in My tasks.`
           : bot
-            ? gt`The coordinator will use this bot’s existing conversation and model. The reply will be saved in My tasks.`
+            ? gt`The coordinator will send this to the bot and save its reply in My tasks.`
             : following
               ? gt`The coordinator will send your request to this worker’s existing thread.`
               : isolated
@@ -411,8 +442,20 @@ export function WorkerEditor({
         </p>
       )}
       {target && error && (
-        <Button size="sm" variant="outline" onClick={() => props.open(target)}>
-          <T>Open worker</T>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            pending && bot
+              ? showWorkspaceDialog({ kind: "bot", ref: project, threadId: target })
+              : props.open(target)
+          }
+        >
+          {pending && bot
+            ? gt`Edit ${{ name: bot.name }}`
+            : bot
+              ? gt`Open ${{ name: bot.name }}`
+              : gt`Open worker`}
         </Button>
       )}
       {delivery.notice}
@@ -426,6 +469,7 @@ export function WorkerEditor({
             delivery.disabled ||
             !!error ||
             !title.trim() ||
+            !valid ||
             (following ? !description.trim() : !direct && !agent.selection)
           }
           onClick={() => void delivery.run(submit)}
@@ -439,7 +483,7 @@ export function WorkerEditor({
 
 export function BatchEditor({ ids, ...props }: EditorProps & { ids: readonly string[] }) {
   const delivery = useCoordinatorSend(props, props.space);
-  const agent = useModelChoice(props.project, delivery.shell?.modelSelection);
+  const agent = useModelChoice(props.project, delivery.shell?.modelSelection ?? null);
   const allowed = new Set(ids);
   return (
     <BatchForm
@@ -448,6 +492,9 @@ export function BatchEditor({ ids, ...props }: EditorProps & { ids: readonly str
       models={agent.entries}
       presets={delivery.base.workerPresets}
       suggested={agent.selection}
+      limits={
+        agent.modesEnabled ? { coordinator: delivery.shell, policy: agent.policy } : undefined
+      }
       busy={delivery.busy}
       disabled={delivery.disabled}
       close={props.close}
@@ -460,10 +507,10 @@ export function BatchEditor({ ids, ...props }: EditorProps & { ids: readonly str
                 id,
                 selected.map(({ assignment }) => assignment),
               ),
-            selected.map(({ task, assignment: { instanceId, model, isolation } }) => ({
+            selected.map(({ task, assignment: { instanceId, model, isolation, ...other } }) => ({
               task,
               kind: "batch",
-              requested: { instanceId, model, isolation },
+              requested: { instanceId, model, isolation, ...workerModes(other) },
             })),
           ),
         )

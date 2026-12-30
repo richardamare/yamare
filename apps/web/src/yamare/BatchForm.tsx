@@ -1,6 +1,7 @@
 import {
   batchBrief,
   canDelegateTogether,
+  workerModes,
   type BatchAssignment,
 } from "@t3tools/client-runtime/yamare/worker-tasks";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -9,6 +10,7 @@ import {
   PROJECT_SPACE_TITLE_MAX_CHARS,
   type ProjectSpaceTask,
   type ProjectWorkerPreset,
+  type WorkerModes,
 } from "@t3tools/contracts/projectSpace";
 import { T, useGT } from "gt-react";
 import { GitForkIcon } from "lucide-react";
@@ -17,11 +19,13 @@ import { useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
-import { ModelField, type ModelGroup } from "./ModelField";
+import { WorkerAccess, workerModesAvailable, type WorkerLimits } from "./WorkerAccess";
+import { availableModel, ModelField, type ModelGroup } from "./ModelField";
 import { WorkerPresetPicker, assignmentText } from "./WorkerPresetPicker";
 import { TaskHeading } from "./TaskHeading";
 
 interface Draft {
+  modes: WorkerModes;
   checked: boolean;
   preset?: ProjectWorkerPreset | undefined;
   title: string;
@@ -36,6 +40,7 @@ export function BatchForm({
   models,
   suggested,
   presets,
+  limits,
   busy,
   disabled,
   close,
@@ -47,6 +52,7 @@ export function BatchForm({
   models: readonly ModelGroup[];
   suggested: ModelSelection | null;
   presets?: readonly ProjectWorkerPreset[] | undefined;
+  limits?: WorkerLimits | undefined;
   busy: boolean;
   disabled: boolean;
   close: () => void;
@@ -56,22 +62,15 @@ export function BatchForm({
   const gt = useGT();
   const [drafts, setDrafts] = useState<ReadonlyMap<string, Draft>>(new Map());
   const candidates = entries.filter(canDelegateTogether);
-  const available = (model: ModelSelection | null) =>
-    model &&
-    models.some(
-      (entry) =>
-        entry.instanceId === model.instanceId &&
-        entry.models.some((candidate) => candidate.slug === model.model),
-    )
-      ? model
-      : null;
+  const available = (model: ModelSelection | null) => availableModel(models, model);
   const selected = candidates.filter((task) => drafts.get(task.id)?.checked);
   const ready = selected.flatMap((task) => {
     const draft = drafts.get(task.id);
     if (!draft?.title.trim()) return [];
     const model = available(draft.model);
-    if (!model) return [];
+    if (!model || !workerModesAvailable(draft.modes, limits, models, model)) return [];
     const assignment: BatchAssignment = {
+      ...workerModes(draft.modes),
       title: draft.title.trim(),
       description: assignmentText(draft.title, draft.description, draft.preset),
       instanceId: model.instanceId,
@@ -99,6 +98,7 @@ export function BatchForm({
       <fieldset disabled={busy} className="min-w-0 space-y-1">
         {candidates.map((task) => {
           const draft = drafts.get(task.id) ?? {
+            modes: {},
             checked: false,
             title: task.title,
             description: "",
@@ -160,6 +160,7 @@ export function BatchForm({
                     pick={(preset) =>
                       change({
                         preset,
+                        modes: workerModes(preset),
                         model: preset ?? suggested,
                         isolated: preset?.isolation !== "shared",
                       })
@@ -168,8 +169,16 @@ export function BatchForm({
                   <ModelField
                     entries={models}
                     selection={available(draft.model)}
+                    unavailable={draft.model}
                     label={gt`Worker model`}
                     setPicked={(model) => change({ model })}
+                  />
+                  <WorkerAccess
+                    limits={limits}
+                    models={models}
+                    model={available(draft.model)}
+                    modes={draft.modes}
+                    change={(modes) => change({ modes })}
                   />
                   <label className="flex cursor-pointer items-center gap-2 text-sm">
                     <input

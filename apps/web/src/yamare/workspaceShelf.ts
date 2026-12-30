@@ -10,7 +10,7 @@ import { followProjectTasks, useWorkspace } from "./workspace";
 
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { useQuietThreadShellSelector } from "~/state/entities";
-import { useCompactComposerChat } from "./compactComposer";
+import { useRegisterProjectChat } from "./compactComposer";
 import { useProjectSpace } from "./projectSpace";
 import { botList, receiptTransitionKey } from "./botThreads";
 
@@ -57,13 +57,14 @@ export function useWorkspaceShelf(
     if (changes) refresh();
   }, [changes, refresh]);
   const roles = activeRef && space ? botList(activeRef, space) : null;
-  useCompactComposerChat(
+  useRegisterProjectChat(
     route &&
       roles &&
       roles.project.environmentId === route.environmentId &&
       roles.ids.has(route.threadId)
       ? scopedThreadKey(route)
       : null,
+    !!route && route.threadId === space?.coordinatorThreadId,
   );
   return {
     active,
@@ -74,7 +75,15 @@ export function useWorkspaceShelf(
     refresh,
     botsOpen,
     setBotsOpen,
-    visibleBots: botsOpen && !error ? roles : null,
+    visibleBots:
+      !roles || error
+        ? null
+        : botsOpen
+          ? roles
+          : {
+              ...roles,
+              ids: new Set(space?.coordinatorThreadId ? [space.coordinatorThreadId] : []),
+            },
   };
 }
 
