@@ -7,6 +7,7 @@ import type {
 } from "@t3tools/contracts/baseSchemas";
 import {
   PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS as evidenceLimit,
+  projectBatchRequestId,
   ProjectSpaceConflictError,
   ProjectSpaceContent,
   ProjectSpaceGetError,
@@ -28,6 +29,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { delegationSuffix } from "./projectDelegation.ts";
 import { PROJECT_CONTEXT_REMOVED, renderProjectContext } from "./projectSpaceContext.ts";
 
 export interface ProjectTurnContext {
@@ -85,6 +87,18 @@ const EMPTY: ProjectSpaceContent = {
 
 const ContentJson = Schema.fromJsonString(ProjectSpaceContent);
 const encodeContent = Schema.encodeEffect(ContentJson);
+const encodeDelegations = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        task: Schema.String,
+        message: Schema.String,
+        sender: Schema.String,
+        suffix: Schema.NullOr(Schema.String),
+      }),
+    ),
+  ),
+);
 const encodeDirectSends = Schema.encodeEffect(
   Schema.fromJsonString(
     Schema.Array(
@@ -104,6 +118,10 @@ const isSaveError = Schema.is(ProjectSpaceSaveError);
 interface DispatchReceipt extends WorkerReceipt {
   readonly messageId: string;
   readonly coordinator: string;
+  readonly coordinatorFinished?: number;
+  readonly instanceId?: string | null;
+  readonly selectedModel?: string | null;
+  readonly isolation?: string | null;
   readonly worker: ThreadId | null;
   readonly parent: string | null;
 }
@@ -116,7 +134,7 @@ interface WorkerReceipt {
   readonly finishedAt: string | null;
 }
 
-/** Rebuild the proposed checkpoint from the same run after a restart. Only the owner accepts work. */
+/** Rebuild a checkpoint from the saved request after a restart. Only the owner accepts work. */
 function resolveDispatch(
   task: ProjectSpaceTask,
   row: DispatchReceipt | undefined,
@@ -124,12 +142,24 @@ function resolveDispatch(
   const { dispatch } = task;
   if (!dispatch) return task;
   const delivered = row?.coordinator === dispatch.coordinatorThreadId;
+  const review = dispatch.kind === "review";
+  const active = review ? "In Review" : "In Progress";
+  // A save elsewhere may have persisted the derived warning. Resume tracking if a
+  // later coordinator turn launches the exact request. Preserve explicit owner decisions.
+  const tracking =
+    task.status === active ||
+    (task.status === "Needs You" && dispatch.attention === "missing-worker");
+  const receipt = { ...dispatch, delivered, assignedThreadId: undefined, attention: undefined };
   const resolved: ProjectSpaceTask = {
     ...task,
-    dispatch: { ...dispatch, delivered, assignedThreadId: undefined },
+    dispatch: receipt,
   };
-  if (!delivered || !row?.worker) return resolved;
-  const review = dispatch.kind === "review";
+  if (!delivered || !row?.worker) {
+    // A coordinator can finish without starting every requested worker. No retry is implicit.
+    return delivered && row?.coordinatorFinished && tracking
+      ? { ...resolved, status: "Needs You", dispatch: { ...receipt, attention: "missing-worker" } }
+      : resolved;
+  }
   if (dispatch.kind === "followup" || dispatch.kind === "assistant") {
     if (dispatch.targetThreadId && dispatch.targetThreadId !== row.worker) return resolved;
     if (task.threadId !== row.worker && task.reviewThreadId !== row.worker) return resolved;
@@ -139,19 +169,31 @@ function resolveDispatch(
       if (row.worker === task.threadId) return resolved;
     } else if (task.threadId && task.threadId !== row.worker) return resolved;
   }
+  const requested = dispatch.requested;
+  const mismatch =
+    requested &&
+    (requested.instanceId !== row.instanceId ||
+      requested.model !== row.selectedModel ||
+      (row.status === "completed" && requested.isolation !== row.isolation));
   const linked: ProjectSpaceTask = {
     ...task,
-    dispatch: { ...dispatch, delivered, assignedThreadId: row.worker },
-    ...(dispatch.kind === "delegate" ? { threadId: row.worker } : {}),
+    status: tracking ? active : task.status,
+    dispatch: {
+      ...receipt,
+      assignedThreadId: row.worker,
+      attention: mismatch ? "different-target" : undefined,
+    },
+    ...(dispatch.kind === "delegate" || dispatch.kind === "batch" ? { threadId: row.worker } : {}),
     ...(review && !task.reviewThreadId && !task.review ? { reviewThreadId: row.worker } : {}),
   };
-  if (task.status !== (review ? "In Review" : "In Progress")) return linked;
-  return recordOutcome(
+  if (!tracking) return linked;
+  const outcome = recordOutcome(
     linked,
     row,
     dispatch.requestedAt,
     review || row.worker === linked.reviewThreadId ? row.worker : null,
   );
+  return mismatch && outcome.status === "To Verify" ? { ...outcome, status: "Needs You" } : outcome;
 }
 
 function recordOutcome(
@@ -279,32 +321,38 @@ const make = Effect.gen(function* () {
         FROM json_each(${encoded})
       ), matches AS (
         SELECT request.message AS "messageId", origin.thread_id AS "coordinator",
-          recipient.thread_id AS "worker", run.run_id AS "runId", run.status,
+          MAX(senderRun.status IN ('completed','interrupted','failed','cancelled','rolled_back')) AS "coordinatorFinished",
+          CASE WHEN COUNT(run.run_id) = 1 THEN recipient.thread_id END AS "worker",
+          run.run_id AS "runId", run.status,
           run.completed_at AS "finishedAt", run.payload_json AS "runPayload",
           json_extract(recipient.payload_json, '$.lineage.parentThreadId') AS parent
+        -- Start with the small selection, then look up its exact sender and recipient.
+        -- An unordered join can enumerate every user message in the project for every send.
         FROM requests AS request
-        JOIN orchestration_v2_projection_messages AS origin
+        CROSS JOIN orchestration_v2_projection_messages AS origin
           ON origin.message_id = request.message AND origin.thread_id = request.sender
           AND origin.role = 'user'
-        JOIN orchestration_v2_projection_threads AS sender
+        LEFT JOIN orchestration_v2_projection_runs AS senderRun
+          ON senderRun.run_id = origin.run_id AND senderRun.thread_id = origin.thread_id
+        CROSS JOIN orchestration_v2_projection_threads AS sender
           ON sender.thread_id = origin.thread_id AND sender.project_id = ${projectId}
           AND sender.deleted_at IS NULL
-        JOIN orchestration_v2_projection_threads AS recipient
+        CROSS JOIN orchestration_v2_projection_threads AS recipient
           ON recipient.thread_id = request.target AND recipient.project_id = sender.project_id
           AND recipient.thread_id <> sender.thread_id AND recipient.deleted_at IS NULL
-        JOIN orchestration_v2_projection_messages AS sent
+        LEFT JOIN orchestration_v2_projection_messages AS sent
           ON sent.thread_id = recipient.thread_id AND sent.role = 'user'
           AND sent.message_id GLOB 'message:mcp:*:thread-send:*'
           AND substr(sent.message_id, -length(request.suffix)) = request.suffix
           AND json_extract(sent.payload_json, '$.senderThreadId') = origin.thread_id
           AND json_extract(sent.payload_json, '$.createdBy') = 'agent'
           AND json_extract(sent.payload_json, '$.creationSource') = 'mcp'
-        JOIN orchestration_v2_projection_runs AS run
+        LEFT JOIN orchestration_v2_projection_runs AS run
           ON run.run_id = sent.run_id AND run.thread_id = recipient.thread_id
           AND json_extract(run.payload_json, '$.userMessageId') = sent.message_id
-        GROUP BY request.message HAVING COUNT(*) = 1
+        GROUP BY request.message
       )
-      SELECT matched."messageId", matched.coordinator, matched.worker, matched.parent,
+      SELECT matched."messageId", matched.coordinator, matched."coordinatorFinished", matched.worker, matched.parent,
         COALESCE(s.status, matched.status) AS "status",
         COALESCE(s.completed_at, matched."finishedAt") AS "finishedAt",
         substr(COALESCE(json_extract(s.payload_json, '$.result'), (
@@ -381,18 +429,36 @@ const make = Effect.gen(function* () {
     tasks: readonly ProjectSpaceTask[],
   ) {
     if (!tasks.some((task) => task.dispatch)) return tasks;
-    const ids = tasks.flatMap(({ dispatch }) =>
-      dispatch && !dispatch.targetThreadId && dispatch.kind !== "assistant"
-        ? [dispatch.messageId]
-        : [],
-    );
+    const requests = tasks.flatMap(({ id, dispatch }) => {
+      if (!dispatch || dispatch.targetThreadId || dispatch.kind === "assistant") return [];
+      const key =
+        dispatch.batchIndex !== undefined
+          ? projectBatchRequestId(dispatch.messageId, dispatch.batchIndex)
+          : dispatch.requested
+            ? dispatch.messageId
+            : null;
+      const suffix = key === null ? null : delegationSuffix(key);
+      return [
+        { task: id, message: dispatch.messageId, sender: dispatch.coordinatorThreadId, suffix },
+      ];
+    });
     const direct = yield* directReceipts(projectId, tasks);
-    const rows = !ids.length
+    const rows = !requests.length
       ? []
-      : yield* sql<DispatchReceipt>`
-      SELECT m.message_id AS "messageId", m.thread_id AS "coordinator",
-        CASE WHEN COUNT(DISTINCT s.child_thread_id) = 1 THEN MAX(child.thread_id) END AS "worker",
+      : yield* sql<DispatchReceipt & { task: string }>`
+      WITH requests AS (
+        SELECT json_extract(value, '$.task') AS task, json_extract(value, '$.message') AS message,
+          json_extract(value, '$.sender') AS sender, json_extract(value, '$.suffix') AS suffix
+        FROM json_each(${yield* encodeDelegations(requests)})
+      )
+      SELECT request.task, m.message_id AS "messageId", m.thread_id AS "coordinator",
+        MAX(run.status IN ('completed','interrupted','failed','cancelled','rolled_back')) AS "coordinatorFinished",
+        CASE WHEN COUNT(s.subagent_id) = 1 THEN MAX(child.thread_id) END AS "worker",
         MAX(json_extract(child.payload_json, '$.lineage.parentThreadId')) AS "parent",
+        MAX(COALESCE(json_extract(s.payload_json, '$.modelSelection.instanceId'), s.provider_instance_id, s.provider)) AS "instanceId",
+        MAX(COALESCE(json_extract(s.payload_json, '$.modelSelection.model'), json_extract(s.payload_json, '$.model'))) AS "selectedModel",
+        MAX(CASE WHEN json_extract(child.payload_json, '$.worktreePath') IS json_extract(parent.payload_json, '$.worktreePath')
+          THEN 'shared' WHEN json_extract(child.payload_json, '$.worktreePath') IS NOT NULL THEN 'worktree' END) AS "isolation",
         CASE WHEN COUNT(s.subagent_id) = 1 THEN MAX(s.status) END AS "status",
         MAX(COALESCE(s.completed_at, s.updated_at)) AS "finishedAt",
         MAX(CASE WHEN json_type(s.payload_json, '$.result') = 'text'
@@ -400,26 +466,40 @@ const make = Effect.gen(function* () {
         MAX(json_extract(s.payload_json, '$.resultOmitted')) AS "omitted",
         MAX(substr(COALESCE(json_extract(s.payload_json, '$.executedModel'),
           json_extract(s.payload_json, '$.model')), 1, 200)) AS "model"
-      FROM orchestration_v2_projection_messages AS m
+      FROM requests AS request
+      JOIN orchestration_v2_projection_messages AS m
+        ON m.message_id = request.message AND m.thread_id = request.sender AND m.role = 'user'
+      LEFT JOIN orchestration_v2_projection_runs AS run
+        ON run.run_id = m.run_id AND run.thread_id = m.thread_id
       JOIN orchestration_v2_projection_threads AS parent
         ON parent.thread_id = m.thread_id AND parent.project_id = ${projectId}
         AND parent.deleted_at IS NULL
       LEFT JOIN orchestration_v2_projection_subagents AS s
-        ON s.thread_id = m.thread_id AND s.run_id = m.run_id AND s.origin = 'app_owned'
+        ON s.thread_id = m.thread_id AND s.origin = 'app_owned'
+        AND ((request.suffix IS NULL AND s.run_id = m.run_id) OR (
+          request.suffix IS NOT NULL
+          AND s.subagent_id GLOB 'node:delegated-task:command%3Amcp%3A*'
+          AND substr(s.subagent_id, -length(request.suffix)) = request.suffix
+          AND (s.run_id = m.run_id OR EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs AS retry
+            WHERE retry.run_id = s.run_id AND retry.thread_id = m.thread_id AND retry.ordinal > run.ordinal
+          ))
+        ))
       LEFT JOIN orchestration_v2_projection_threads AS child
         ON child.thread_id = s.child_thread_id AND child.project_id = parent.project_id
         AND child.deleted_at IS NULL
         AND json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
-      WHERE m.role = 'user' AND ${sql.in("m.message_id", ids)}
-      GROUP BY m.message_id, m.thread_id
+      GROUP BY request.task, m.message_id, m.thread_id
     `;
-    const receipts = new Map(rows.map((row) => [row.messageId, row]));
+    const receipts = new Map(rows.map((row) => [row.task, row]));
     const sends = new Map(direct.map((row) => [row.messageId, row]));
     return tasks.map((task) => {
       if (!task.dispatch) return task;
-      const source =
-        task.dispatch.targetThreadId || task.dispatch.kind === "assistant" ? sends : receipts;
-      return resolveDispatch(task, source.get(task.dispatch.messageId));
+      const matched =
+        task.dispatch.targetThreadId || task.dispatch.kind === "assistant"
+          ? sends.get(task.dispatch.messageId)
+          : receipts.get(task.id);
+      return resolveDispatch(task, matched);
     });
   });
 

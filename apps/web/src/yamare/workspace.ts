@@ -112,7 +112,10 @@ export function setTaskEditor(
     applyDock({ ref: owner.ref, tab: owner.tab });
     return;
   }
-  const tab = intent.kind === "mine" || intent.kind === "handoff" ? "mine" : "workers";
+  const tab =
+    intent.kind === "mine" || intent.kind === "handoff" || intent.kind === "batch"
+      ? "mine"
+      : "workers";
   applyDock({ ref: owner.ref, tab, editor: { id: ++editorId, intent, initial } });
 }
 

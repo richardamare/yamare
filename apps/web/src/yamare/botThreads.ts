@@ -54,7 +54,12 @@ export function receiptTransitionKey(
 ) {
   const relevant = new Set<ThreadId>();
   for (const { status, capture, dispatch, threadId } of tasks) {
-    if (status !== "In Progress" && status !== "In Review") continue;
+    if (
+      status !== "In Progress" &&
+      status !== "In Review" &&
+      dispatch?.attention !== "missing-worker"
+    )
+      continue;
     if (dispatch) {
       relevant.add(dispatch.coordinatorThreadId);
       const worker = dispatch.targetThreadId ?? dispatch.assignedThreadId;

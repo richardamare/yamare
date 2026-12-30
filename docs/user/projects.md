@@ -30,11 +30,21 @@ A new worker is useful for an isolated assignment or independent review. **Worke
 
 ## Delegate, follow up and review
 
-- Under **My tasks**, choose **+** and save a title, notes and status. Notes stay in this project until you share them. Starting a delegation from a task can prefill the brief from its notes. Review and remove anything private before sending.
+- Under **My tasks**, choose **+** and save a title, notes and status. The task title is copied into a new delegation. Notes stay private by default. Choose **Include task notes** to copy them into the editable brief. Review the text before sending.
 - Under **Worker tasks**, choose **+** or **Delegate a task**. Write a brief. When the project has bots, **Assign to** lets you reuse one by name or choose **New worker**. A bot keeps its own model and conversation. Its assignment is tracked automatically. For a new worker, select a model and choose a shared folder or separate Git worktree. A worktree needs a Git repository with a commit. Generated branches use `yamare/` by default. Change it in **Settings → Worktrees → Branch prefix**. A new worker starts with **Track in My tasks** selected. Clear it for a one-off assignment. **Send to coordinator** asks the model to launch the worker. Confirm the actual model and worker in the resulting thread.
 - Open a row to read the result, respond to a pending question, stop active work or follow up in the same worker conversation. **Request review…** asks for a fresh reviewer. Pick the reviewer’s provider and model separately. Use the original worker link and evidence to define what to check.
 - Tracked results move to **To Verify**. Check the output and reviewer’s evidence before changing the owner record to **Done**. A completed worker run can still leave unresolved work. A follow-up can make a previous review stale. The last review stays available while a replacement is running and survives a failed attempt. Interrupted or failed assignments need attention.
 - For workers started in chat, **Save checkpoint** creates an owner record. **Update checkpoint** refreshes a matching record. Full results stay in their threads. Saved evidence is limited to 4,000 characters for each worker and reviewer and is marked when excerpted.
+
+### Delegate several saved tasks
+
+In **My tasks** choose **Delegate…**. This option appears when the coordinator has at least one unassigned task in **To Do** or **Idea**. Filter the list first to narrow your choices. Select independent tasks, then review each title and write a brief. With an empty brief, the title is the entire assignment. You can choose **Include task notes** separately for each worker and remove any sensitive text. Edits here leave the original title and notes unchanged.
+
+Choose an available provider and model for each worker. Separate Git worktrees are selected by default and start from the coordinator’s last commit. Uncheck the worktree option for a shared folder. Only use shared folders for parallel changes when you have considered how the edits might overlap.
+
+**Send to coordinator** submits one request with the checked assignments. The coordinator asks for one worker per task. Check the actual models under **Worker tasks**. An agent can decline, reach a usage limit or omit a request. The matching tasks retain their results independently. If the coordinator finishes with no matching worker for a task, that task moves to **Needs You**. Inspect the conversation before clearing its request or trying again. An approved retry can still attach the result in a later turn on the same coordinator if it uses the original request ID.
+
+Yamare checks tracked worker launches through `delegate_task` against your requested provider, model and workspace. A mismatch blocks the launch. If a recorded worker differs from the request, you'll see a warning on the task. This check covers tracked assignments in Yamare. It cannot stop a model from using other tools allowed by its permissions. A separate worktree isolates file edits and still has access to your machine within the agent’s permissions.
 
 ### Track a group of workers
 
@@ -58,11 +68,11 @@ Context changes apply to later turns. Deleting a note cannot recall earlier inpu
 
 ## Troubleshooting
 
-| What you see                  | Next step                                                                                                                    |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| No agent is ready             | Open **Settings → Providers**, install or authenticate a provider on this environment, then return to the project.           |
-| Coordinator is waiting        | Open its conversation and answer the pending question or approval.                                                           |
-| Delivery unconfirmed          | Check the coordinator conversation and refresh the task. Avoid repeating a send until you know whether the original arrived. |
-| Several workers on one brief  | Yamare leaves the automatic link unresolved. Inspect the worker threads and save the correct checkpoints explicitly.         |
-| Project changed while editing | Copy your changes and reopen the project or task to edit the latest revision.                                                |
-| I need the entire report      | Use **Open worker** or **Open reviewer** to inspect the source conversation.                                                 |
+| What you see                               | Next step                                                                                                                    |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| No agent is ready                          | Open **Settings → Providers**, install or authenticate a provider on this environment, then return to the project.           |
+| Coordinator is waiting                     | Open its conversation and answer the pending question or approval.                                                           |
+| Delivery unconfirmed                       | Check the coordinator conversation and refresh the task. Avoid repeating a send until you know whether the original arrived. |
+| Several workers on one single-worker brief | Yamare leaves an ambiguous link unresolved. Inspect the worker threads and save the correct checkpoints explicitly.          |
+| Project changed while editing              | Copy your changes and reopen the project or task to edit the latest revision.                                                |
+| I need the entire report                   | Use **Open worker** or **Open reviewer** to inspect the source conversation.                                                 |

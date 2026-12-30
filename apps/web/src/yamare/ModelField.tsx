@@ -24,13 +24,17 @@ export function useModelChoice(ref: ScopedProjectRef, suggested?: ModelSelection
   return { entries, selection, setPicked };
 }
 
+export type ModelGroup = Pick<ProviderInstanceEntry, "instanceId" | "displayName"> & {
+  readonly models: ReadonlyArray<Pick<ProviderInstanceEntry["models"][number], "name" | "slug">>;
+};
+
 export function ModelField({
   entries,
   selection,
   setPicked,
   label,
 }: {
-  entries: readonly ProviderInstanceEntry[];
+  entries: readonly ModelGroup[];
   selection: ModelSelection | null;
   setPicked: (value: ModelSelection) => void;
   label: string;

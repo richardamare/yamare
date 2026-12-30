@@ -72,9 +72,29 @@ export const ProjectTaskEvidence = Schema.Struct({
 });
 export type ProjectTaskEvidence = typeof ProjectTaskEvidence.Type;
 
+/** A stable, per-assignment MCP key. Never reuse a task title as an identifier. */
+export function projectBatchRequestId(messageId: string, index: number) {
+  return `${messageId}-w${index}`;
+}
+
+export const ProjectTaskTarget = Schema.Struct({
+  instanceId: TrimmedNonEmptyString,
+  model: TrimmedNonEmptyString,
+  isolation: Schema.Literals(["shared", "worktree"]),
+});
+export type ProjectTaskTarget = typeof ProjectTaskTarget.Type;
+
 /** A reference to a user-initiated send. A restart can inspect it, but never replays it. */
 export const ProjectTaskDispatch = Schema.Struct({
-  kind: Schema.Literals(["delegate", "followup", "review", "assistant"]),
+  kind: Schema.Literals(["delegate", "followup", "review", "assistant", "batch"]),
+  /** One-based position in a group of new workers sent together. */
+  batchIndex: Schema.optional(
+    NonNegativeInt.check(Schema.isBetween({ minimum: 1, maximum: PROJECT_SPACE_MAX_TASKS })),
+  ),
+  /** The user's model and workspace choice for a new worker. */
+  requested: Schema.optional(ProjectTaskTarget),
+  /** Derived, never a request to retry. An owner may accept a result after checking it. */
+  attention: Schema.optional(Schema.Literals(["missing-worker", "different-target"])),
   /** Exact destination for a send to an existing worker or a named assistant. */
   targetThreadId: Schema.optional(ThreadId),
   /** Derived from the corresponding run. An earlier review remains linked until replaced. */
@@ -84,10 +104,16 @@ export const ProjectTaskDispatch = Schema.Struct({
   requestedAt: Timestamp,
   /** Derived from the coordinator's projected message, independent of an RPC acknowledgement. */
   delivered: Schema.Boolean,
-});
+}).check(
+  Schema.makeFilter(
+    (dispatch) =>
+      (dispatch.kind === "batch"
+        ? dispatch.batchIndex !== undefined && dispatch.targetThreadId === undefined
+        : dispatch.batchIndex === undefined) || "Invalid batch worker reference",
+  ),
+);
 export type ProjectTaskDispatch = typeof ProjectTaskDispatch.Type;
 
-/** The owner controls the task. An exact tracked run can suggest a verification step. */
 /** An existing app-owned worker, identified by its exact parent, node and child thread. */
 export const ProjectWorkerCapture = Schema.Struct({
   parentThreadId: ThreadId,
@@ -95,6 +121,7 @@ export const ProjectWorkerCapture = Schema.Struct({
 });
 export type ProjectWorkerCapture = typeof ProjectWorkerCapture.Type;
 
+/** The owner controls the task. An exact tracked run can suggest a verification step. */
 export const ProjectSpaceTask = Schema.Struct({
   id: ItemId,
   title: Title,
@@ -132,6 +159,22 @@ export const ProjectSpaceContent = Schema.Struct({
   tasks: Schema.Array(ProjectSpaceTask).check(
     Schema.isMaxLength(PROJECT_SPACE_MAX_TASKS),
     hasUnique((task) => task.id, "task id"),
+    Schema.makeFilter((tasks) => {
+      const slots = tasks.flatMap(({ dispatch }) =>
+        dispatch?.kind === "batch"
+          ? [
+              JSON.stringify([
+                dispatch.coordinatorThreadId,
+                dispatch.messageId,
+                dispatch.batchIndex,
+              ]),
+            ]
+          : [],
+      );
+      return (
+        new Set(slots).size === slots.length || "A worker assignment can only belong to one task"
+      );
+    }),
   ),
 });
 export type ProjectSpaceContent = typeof ProjectSpaceContent.Type;

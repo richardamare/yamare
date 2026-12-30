@@ -1,11 +1,15 @@
-import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, MessageId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectSpaceContent, ProjectSpaceTask } from "@t3tools/contracts/projectSpace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { taskStatusGroups } from "./taskStatusGroups.ts";
 import {
   checkpoint,
+  restoreUnsentAssignments,
   captureTask,
+  batchBrief,
+  batchRequestDisplay,
+  canDelegateTogether,
   untrackedWorkers,
   existingThreadRequestDisplay,
   handoffBrief,
@@ -18,6 +22,132 @@ import {
 } from "./workerTasks.ts";
 
 describe("worker tasks", () => {
+  it("restores a rejected send without overwriting a new revision or a received assignment", () => {
+    const now = "2026-03-24T11:00:00Z";
+    const original: ProjectSpaceTask = {
+      id: "one",
+      title: "First",
+      description: "Personal",
+      status: "Idea",
+      threadId: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const originals = [original, { ...original, id: "two", status: "To Do" as const }];
+    const message = MessageId.make("group");
+    const tasks = originals.map((task, index) => ({
+      ...task,
+      status: "In Progress" as const,
+      dispatch: {
+        kind: "batch" as const,
+        batchIndex: index + 1,
+        messageId: message,
+        requestedAt: now,
+        coordinatorThreadId: ThreadId.make("old"),
+        delivered: false,
+      },
+    }));
+    const concurrent = { ...original, id: "elsewhere", title: "New request" };
+    const changed = {
+      coordinatorThreadId: ThreadId.make("new"),
+      instructions: "Updated",
+      knowledge: [],
+      assistants: [],
+      tasks: [...tasks, concurrent],
+    };
+    expect(restoreUnsentAssignments(changed, originals, message)).toEqual({
+      ...changed,
+      tasks: [...originals, concurrent],
+    });
+    expect(restoreUnsentAssignments(changed, originals, "other")).toBeNull();
+    expect(
+      restoreUnsentAssignments({ ...changed, tasks: tasks.slice(1) }, originals, message),
+    ).toBeNull();
+    expect(
+      restoreUnsentAssignments(
+        {
+          ...changed,
+          tasks: tasks.map((item, i) =>
+            i
+              ? item
+              : {
+                  ...item,
+                  dispatch: { ...item.dispatch, delivered: true },
+                },
+          ),
+        },
+        originals,
+        message,
+      ),
+    ).toBeNull();
+    expect(
+      restoreUnsentAssignments(
+        {
+          ...changed,
+          tasks: tasks.map((item, i) =>
+            i
+              ? item
+              : {
+                  ...item,
+                  updatedAt: "2026-03-25T10:00:00Z",
+                },
+          ),
+        },
+        originals,
+        message,
+      ),
+    ).toBeNull();
+  });
+
+  it("only starts fresh work and sends exactly the reviewed assignment copies", () => {
+    const original = {
+      id: "private-id",
+      title: "Private title",
+      description: "Owner note",
+      threadId: null,
+      createdAt: "2026-03-24T11:00:00Z",
+      updatedAt: "2026-03-24T11:00:00Z",
+      status: "To Do" as const,
+    };
+    expect(canDelegateTogether(original)).toBe(true);
+    expect(canDelegateTogether({ ...original, status: "Idea" })).toBe(true);
+    expect(canDelegateTogether({ ...original, status: "In Progress" })).toBe(false);
+    expect(canDelegateTogether({ ...original, status: "To Verify" })).toBe(false);
+    expect(canDelegateTogether({ ...original, threadId: ThreadId.make("previous") })).toBe(false);
+    const brief = batchBrief("abc", [
+      {
+        ...original,
+        title: "Read notes",
+        description: "Use only the brief.\nReturn one check.",
+        instanceId: "local",
+        model: "sonnet",
+        isolation: "shared",
+      },
+      {
+        ...original,
+        title: "Read notes",
+        description: "",
+        instanceId: "other",
+        model: "another",
+        isolation: "worktree",
+      },
+    ]);
+    expect(brief).not.toContain("private-id");
+    expect(brief).not.toContain("Private title");
+    expect(brief).not.toContain("Owner note");
+    expect(brief.split("\n")).toHaveLength(4);
+    expect(brief).toContain('"clientRequestId":"abc-w1"');
+    expect(brief).toContain('"clientRequestId":"abc-w2"');
+    const display = batchRequestDisplay(brief, "abc");
+    expect(display).toContain("Use only the brief.\nReturn one check.");
+    expect(display).toContain("local · sonnet · shared");
+    expect(display).toContain("other · another · worktree");
+    expect(display).not.toContain("clientRequestId");
+    expect(batchRequestDisplay(brief, "wrong")).toBeNull();
+    expect(batchRequestDisplay(brief.replace("-w1", "-w2"), "abc")).toBeNull();
+    expect(batchRequestDisplay(brief.replace('{"title"', '{"other":1,"title"'), "abc")).toBeNull();
+    expect(batchRequestDisplay(brief + "\nExtra details", "abc")).toBeNull();
+  });
   it("offers a single capture per new local worker and preserves existing evidence and reviewers", () => {
     const parentThreadId = ThreadId.make("coordinator");
     const at = "2026-03-24T11:00:00Z";

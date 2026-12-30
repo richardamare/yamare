@@ -30,7 +30,7 @@ import { useWorkspaceAction } from "./useWorkspaceAction";
 import { CaptureWorkers } from "./CaptureWorkers";
 import { TaskResult } from "./TaskResult";
 import { TaskHeading } from "./TaskHeading";
-import { CheckInEditor, HandoffEditor, WorkerEditor } from "./TaskSend";
+import { BatchEditor, CheckInEditor, HandoffEditor, WorkerEditor } from "./TaskSend";
 
 export type TaskIntent =
   | { kind: "mine"; task?: ProjectSpaceTask; checkpoint?: WorkerTask }
@@ -42,6 +42,7 @@ export type TaskIntent =
       saved?: ProjectSpace;
     }
   | { kind: "capture"; workers: readonly WorkerCandidate[] }
+  | { kind: "batch"; ids: readonly string[] }
   | { kind: "handoff"; ids: readonly string[] }
   | { kind: "checkin"; brief: string };
 
@@ -63,6 +64,7 @@ export function TaskEditor({
 }) {
   if (intent.kind === "checkin") return <CheckInEditor {...props} brief={intent.brief} />;
   if (intent.kind === "capture") return <CaptureWorkers {...props} workers={intent.workers} />;
+  if (intent.kind === "batch") return <BatchEditor {...props} ids={intent.ids} />;
   if (intent.kind === "handoff") return <HandoffEditor {...props} ids={intent.ids} />;
   if (intent.kind === "workers") return <WorkerEditor {...props} intent={intent} />;
   return <PersonalEditor {...props} intent={intent} edit={edit} />;
@@ -247,12 +249,20 @@ function PersonalEditor({
               ? gt`Sent to coordinator · ${{ time: new Date(dispatch.requestedAt).toLocaleString() }}`
               : gt`Delivery unconfirmed. Check the coordinator before sending again.`}
           </p>
+          {dispatch.attention === "different-target" && dispatch.requested && (
+            <p role="alert" className="text-destructive">
+              {gt`The worker’s model or workspace differs from your request. Check the conversation before accepting the result.`}{" "}
+              {dispatch.requested.instanceId} · {dispatch.requested.model} ·{" "}
+              {dispatch.requested.isolation === "worktree"
+                ? gt`Separate worktree`
+                : gt`Shared folder`}
+            </p>
+          )}
           {pending && dispatch.delivered && (
             <p>
-              <T>
-                Waiting for a single matching worker. Check the conversation if several workers were
-                launched.
-              </T>
+              {dispatch.kind === "batch"
+                ? gt`No matching worker yet. Check the coordinator before retrying this assignment.`
+                : gt`Waiting for a single matching worker. Check the conversation if several workers were launched.`}
             </p>
           )}
           {pending && (

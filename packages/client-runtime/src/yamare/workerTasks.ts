@@ -2,6 +2,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS as noteLimit,
   PROJECT_SPACE_TITLE_MAX_CHARS as titleLimit,
+  projectBatchRequestId,
   type ProjectSpaceContent,
   type ProjectSpaceTask,
   type ProjectTaskEvidence,
@@ -175,6 +176,119 @@ export function checkpoint(
       : {}),
     ...(proof ? (review ? { review: proof } : { evidence: proof }) : {}),
   };
+}
+
+/** Restore only our own unsent requests, keeping concurrent edits to the project and unrelated tasks.
+ * A caller must still save against the revision it inspected. Never use after an uncertain send. */
+export function restoreUnsentAssignments(
+  current: ProjectSpaceContent,
+  originals: readonly ProjectSpaceTask[],
+  messageId: string,
+): ProjectSpaceContent | null {
+  const restore = new Map(originals.map((task) => [task.id, task]));
+  const tasks = current.tasks.map((task) => {
+    const original = restore.get(task.id);
+    const request = task.dispatch;
+    if (
+      !original ||
+      !request ||
+      request.messageId !== messageId ||
+      request.delivered ||
+      request.assignedThreadId ||
+      task.updatedAt !== request.requestedAt ||
+      task.status !== (request.kind === "review" ? "In Review" : "In Progress")
+    )
+      return task;
+    restore.delete(task.id);
+    return original;
+  });
+  return restore.size ? null : { ...current, tasks };
+}
+
+export type BatchAssignment = {
+  title: string;
+  description: string;
+  instanceId: string;
+  model: string;
+  isolation: "shared" | "worktree";
+};
+
+export function canDelegateTogether(task: ProjectSpaceTask): boolean {
+  return (
+    (task.status === "To Do" || task.status === "Idea") &&
+    !task.threadId &&
+    !task.reviewThreadId &&
+    !task.dispatch &&
+    !task.capture &&
+    !task.evidence &&
+    !task.review
+  );
+}
+
+const BATCH_INTRO =
+  "Delegate the following independent assignments in parallel. Use delegate_task once per JSON line with the exact arguments shown. Start all workers asynchronously before waiting. Each worker gets only its own assignment and the shared project context.";
+const BATCH_END =
+  "Keep every request ID, model and isolation choice unchanged. Report any assignment that could not start and ask before retrying or substituting. Collect the results with evidence and tell me what still needs my decision.";
+
+export function batchBrief(messageId: string, assignments: readonly BatchAssignment[]) {
+  const commands = assignments.map(({ title, description, instanceId, model, isolation }, index) =>
+    JSON.stringify({
+      title: title.trim(),
+      task: description.trim() || title.trim(),
+      mode: "async",
+      isolation,
+      target: { providerInstanceId: instanceId, model },
+      clientRequestId: projectBatchRequestId(messageId, index + 1),
+    }),
+  );
+  return [BATCH_INTRO, ...commands, BATCH_END].join("\n");
+}
+
+const parseBatchItem = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      title: Schema.String,
+      task: Schema.String,
+      mode: Schema.Literal("async"),
+      isolation: Schema.Literals(["shared", "worktree"]),
+      target: Schema.Struct({ providerInstanceId: Schema.String, model: Schema.String }),
+      clientRequestId: Schema.String,
+    }),
+  ),
+);
+
+// The disclosure in the timeline always lets the owner inspect the exact original payload.
+export function batchRequestDisplay(text: string, messageId: string): string | null {
+  if (
+    !text.startsWith(BATCH_INTRO + "\n") ||
+    !text.endsWith("\n" + BATCH_END) ||
+    text.length > 24_000
+  )
+    return null;
+  const lines = text.split("\n").slice(1, -1);
+  if (!lines.length) return null;
+  const visible: string[] = [];
+  for (const [index, raw] of lines.entries()) {
+    const item = Option.getOrNull(parseBatchItem(raw));
+    if (
+      !item ||
+      !item.title ||
+      !item.task ||
+      JSON.stringify(item) !== raw ||
+      item.clientRequestId !== projectBatchRequestId(messageId, index + 1)
+    )
+      return null;
+    visible.push(
+      [
+        `${index + 1}. ${item.title}`,
+        item.task !== item.title && item.task,
+        `${item.target.providerInstanceId} · ${item.target.model} · ${item.isolation}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    );
+  }
+  return ["Delegate in parallel", ...visible].join("\n\n");
 }
 
 const REQUEST_PREFIX = "Use delegate_task with ";

@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  canDelegateTogether,
   linkedTask,
   untrackedWorkers,
   workerCheckIn,
@@ -30,7 +31,14 @@ import { useProject } from "~/state/entities";
 import { useLinkedThread } from "./useLinkedThread";
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { TaskEditor, type TaskIntent } from "./TaskEditor";
-import { isWorker, TaskList, useStatusLabels, type ListedTask } from "./TaskList";
+import {
+  createTaskListView,
+  isWorker,
+  TaskList,
+  useStatusLabels,
+  type ListedTask,
+  type TaskListView,
+} from "./TaskList";
 import { WorkerDetails, WorkerRecords } from "./WorkerTasks";
 import { useProjectActions, useProjectModels, useProjectSpace } from "./projectSpace";
 import {
@@ -99,6 +107,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   const project = useProject(dock.ref);
   const query = useProjectSpace(dock.ref);
   const [large, setLarge] = useState(false);
+  const [views] = useState(() => ({ mine: createTaskListView(), workers: createTaskListView() }));
   const editing = dock.editor?.intent;
   const { canEdit, go } = useProjectActions(dock.ref.environmentId);
   const chooseTab = (tab: TaskTab) => {
@@ -116,9 +125,19 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   const outstanding = new Set(
     space?.tasks.flatMap(({ dispatch, status, capture, threadId }) => {
       if (capture && threadId && status === "In Progress") return [threadId];
-      if (!dispatch || (status !== "In Progress" && status !== "In Review")) return [];
+      if (
+        !dispatch ||
+        (status !== "In Progress" &&
+          status !== "In Review" &&
+          dispatch.attention !== "missing-worker")
+      )
+        return [];
       const target = dispatch.targetThreadId ?? dispatch.assignedThreadId;
-      return target ? [target] : [dispatch.coordinatorThreadId];
+      return target && dispatch.assignedThreadId
+        ? [target]
+        : target
+          ? [target, dispatch.coordinatorThreadId]
+          : [dispatch.coordinatorThreadId];
     }),
   );
   const newTask = () => {
@@ -220,7 +239,11 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
               </IconAction>
             )}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-1">
+          <div
+            key={dock.editor?.id ?? dock.tab}
+            ref={dock.editor ? undefined : views[dock.tab].restore}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-1"
+          >
             {editing && unavailable && (
               <div role="alert" className="space-y-2 p-2 text-sm text-destructive">
                 <p>{query.error ?? gt`Project unavailable`}</p>
@@ -249,7 +272,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
             ) : (
               project && (
                 <TaskOverview
-                  key={dock.tab}
+                  view={views[dock.tab]}
                   dock={dock}
                   space={space}
                   project={project}
@@ -280,6 +303,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
 }
 
 function TaskOverview({
+  view,
   dock,
   space,
   project,
@@ -290,6 +314,7 @@ function TaskOverview({
   refresh,
 }: {
   dock: TaskDockState;
+  view: TaskListView;
   space: ProjectSpace;
   project: ProjectFaviconProject;
   canEdit: boolean;
@@ -300,7 +325,7 @@ function TaskOverview({
 }) {
   const gt = useGT();
   const labels = useStatusLabels();
-  const { entries } = useProjectModels(dock.ref.environmentId, dock.ref.projectId);
+  const { entries, batchEnabled } = useProjectModels(dock.ref.environmentId, dock.ref.projectId);
   const name = project.title;
   const clipboard = useCopyToClipboard();
   const mine = dock.tab === "mine";
@@ -377,6 +402,7 @@ function TaskOverview({
     };
     return (
       <TaskList
+        view={view}
         projectName={name}
         icon={<ProjectFavicon defer project={project} className="size-6 shrink-0" />}
         modelLabel={(task) =>
@@ -388,8 +414,23 @@ function TaskOverview({
         renderActions={(matching) => {
           const candidates =
             !mine && canEdit ? untrackedWorkers(matching.filter(isWorker), space.tasks) : [];
+          const ready =
+            mine && canEdit && coordinator && batchEnabled
+              ? matching.flatMap((item) =>
+                  !isWorker(item) && canDelegateTogether(item) ? [item.id] : [],
+                )
+              : [];
           return (
             <>
+              {ready.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="xs-pill"
+                  onClick={() => edit({ kind: "batch", ids: ready })}
+                >
+                  <T>Delegate…</T>
+                </Button>
+              )}
               {canEdit && coordinator && (
                 <Button
                   variant="outline"

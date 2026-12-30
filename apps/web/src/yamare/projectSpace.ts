@@ -10,7 +10,12 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  type EnvironmentId,
+  type MessageId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
@@ -24,7 +29,7 @@ import { useGT } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { newMessageId, newProjectId, randomUUID } from "~/lib/utils";
+import { newProjectId, randomUUID } from "~/lib/utils";
 import {
   isProviderInstancePickerReady,
   providerInstanceEntriesFor,
@@ -42,9 +47,9 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { beginConversationLaunch } from "./conversationLaunch";
 
-export function newSendAttempt() {
+export function newSendAttempt(messageId: MessageId) {
   return {
-    messageId: newMessageId(),
+    messageId,
     commandId: CommandId.make(randomUUID()),
     createdAt: new Date().toISOString(),
   };
@@ -97,7 +102,8 @@ export function useProjectModels(
   projectId: ScopedProjectRef["projectId"] | null,
 ) {
   const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? [];
-  const settings = useServerConfigs().get(environmentId)?.settings ?? DEFAULT_SERVER_SETTINGS;
+  const config = useServerConfigs().get(environmentId);
+  const settings = config?.settings ?? DEFAULT_SERVER_SETTINGS;
   const entries = providerInstanceEntriesFor(providers, settings, projectId).filter(
     isProviderInstancePickerReady,
   );
@@ -106,7 +112,12 @@ export function useProjectModels(
     preferred && entries.some((entry) => entry.instanceId === preferred.instanceId)
       ? preferred
       : resolveProjectDefaultProviderModelSelection(providers, settings, projectId);
-  return { entries, providers, defaultModel };
+  return {
+    entries,
+    providers,
+    defaultModel,
+    batchEnabled: config?.environment.capabilities.projectTaskBatches === true,
+  };
 }
 
 export function useCreateWorkspace(environmentId: EnvironmentId) {
@@ -285,28 +296,41 @@ export function useProjectActions(environmentId: EnvironmentId) {
     attempt: ReturnType<typeof newSendAttempt>,
     revision: number,
   ) {
-    const current = valueOf(await inspect({ environmentId, input: { projectId } }));
+    const checked = await inspect({ environmentId, input: { projectId } });
+    if (checked._tag === "Failure")
+      return { error: squashAtomCommandFailure(checked), space: null };
+    const current = checked.value;
     if (current.coordinatorThreadId !== threadId || current.revision !== revision)
-      throw new Error(
-        gt`This project changed. Check the coordinator and reopen the task before sending.`,
-      );
+      return {
+        error: new Error(
+          gt`This project changed. Check the coordinator and reopen the task before sending.`,
+        ),
+        space: current,
+      };
     const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
     if (!shell || shell.archivedAt || shell.projectId !== projectId)
-      throw new Error(gt`Open the coordinator before sending this task.`);
-    valueOf(
-      await start({
-        environmentId,
-        input: {
-          commandId: attempt.commandId,
-          threadId,
-          message: { messageId: attempt.messageId, role: "user", text, attachments: [] },
-          runtimeMode: shell.runtimeMode,
-          interactionMode: shell.interactionMode,
-          createdAt: attempt.createdAt,
-          resendAfterSocketLoss: false,
-        },
-      }),
-    );
+      return {
+        error: new Error(gt`Open the coordinator before sending this task.`),
+        space: current,
+      };
+    const result = await start({
+      environmentId,
+      input: {
+        commandId: attempt.commandId,
+        threadId,
+        message: { messageId: attempt.messageId, role: "user", text, attachments: [] },
+        runtimeMode: shell.runtimeMode,
+        interactionMode: shell.interactionMode,
+        createdAt: attempt.createdAt,
+        resendAfterSocketLoss: false,
+      },
+    });
+    if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      if (isAtomCommandOutcomeUnknown(result) || isAtomCommandInterrupted(result)) throw error;
+      return { error, space: current };
+    }
+    return null;
   }
 
   return {

@@ -9,9 +9,10 @@ import "~/index.css";
 import { ConfirmDialogHost } from "~/components/ConfirmDialogHost";
 import { act, render } from "../../test/render";
 import { beginConversationLaunch } from "./conversationLaunch";
+import { BatchForm } from "./BatchForm";
 import { CaptureForm } from "./CaptureWorkers";
 import { HandoffForm } from "./HandoffForm";
-import { TaskList } from "./TaskList";
+import { createTaskListView, TaskList } from "./TaskList";
 import {
   beginTaskSave,
   followProjectTasks,
@@ -81,6 +82,7 @@ it("keeps decisions visible and completed items closed until explicitly opened",
   const opened: string[] = [];
   await using _screen = await render(
     <TaskList
+      view={createTaskListView()}
       projectName="Site"
       tasks={[
         { ...task("one", "Launch", "Released"), status: "Done" },
@@ -124,6 +126,7 @@ it("searches completed evidence and scopes an action to the matching rows", asyn
   let selected: readonly string[] = [];
   await using _screen = await render(
     <TaskList
+      view={createTaskListView()}
       projectName="Site"
       tasks={[
         {
@@ -168,6 +171,32 @@ it("searches completed evidence and scopes an action to the matching rows", asyn
   expect(selected).toEqual(["one", "two"]);
 });
 
+it("preserves an owner search across editors and keeps the worker tab and other projects separate", async () => {
+  const mine = createTaskListView();
+  const list = (view: ReturnType<typeof createTaskListView>) => (
+    <TaskList
+      view={view}
+      projectName="Site"
+      tasks={[task("one", "Review the plan", ""), task("two", "Check release", "")]}
+      renderDetails={() => null}
+      onEdit={() => {}}
+      renderActions={(matches) => <span>{matches.map((item) => item.id).join(",")}</span>}
+    />
+  );
+  await using screen = await render(list(mine), { router: false });
+  await userEvent.click(button("Filter tasks"));
+  const find = page.getByRole("searchbox", { name: "Find tasks" });
+  await userEvent.fill(find, "plan");
+  await screen.rerender(<div>Edit task</div>);
+  await screen.rerender(list(createTaskListView()));
+  await expect.element(find).not.toBeInTheDocument();
+  await expect.element(page.getByText("one,two", { exact: true })).toBeVisible();
+  await screen.rerender(list(mine));
+  await expect.element(find).toHaveValue("plan");
+  await expect.element(button(/Check release/)).not.toBeInTheDocument();
+  await expect.element(page.getByText("one", { exact: true })).toBeVisible();
+});
+
 it("saves only the chosen workers and disables batch actions beyond capacity or after another edit", async () => {
   const selected: string[] = [];
   let cancelled = false;
@@ -208,6 +237,96 @@ it("saves only the chosen workers and disables batch actions beyond capacity or 
   await screen.rerender(view(false));
   await userEvent.click(save);
   expect(selected).toEqual(["Audience"]);
+});
+
+it("reviews private copies and requires the chosen model for each parallel worker", async () => {
+  const local = ProviderInstanceId.make("local");
+  const remote = ProviderInstanceId.make("another");
+  const saved = [
+    { ...task("first", "Check the pilot", "Private notes"), status: "To Do" as const },
+    { ...task("second", "Review risks", "Read the brief"), status: "Idea" as const },
+    { ...task("third", "Later", "Keep private"), status: "Idea" as const },
+    task("fourth", "Already finished", "Not ready"),
+  ];
+  const models = [
+    { instanceId: local, displayName: "Provider A", models: [{ slug: "alpha", name: "Alpha" }] },
+    { instanceId: remote, displayName: "Provider B", models: [{ slug: "beta", name: "Beta" }] },
+  ];
+  const sent: unknown[] = [];
+  const view = (online: boolean, busy = false) => (
+    <BatchForm
+      entries={saved}
+      models={online ? models : models.slice(0, 1)}
+      messageId="group"
+      suggested={{ instanceId: local, model: "alpha" }}
+      busy={busy}
+      disabled={false}
+      close={() => {}}
+      notice={null}
+      send={(records) =>
+        sent.push(records.map(({ task, assignment }) => ({ id: task.id, ...assignment })))
+      }
+    />
+  );
+  await using screen = await render(view(true), { router: false });
+  const send = button(/^Send to coordinator/);
+  const check = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  await expect.element(send).toBeDisabled();
+  await expect.element(check("Already finished")).not.toBeInTheDocument();
+  await userEvent.click(check("Review risks"));
+  await userEvent.click(check("Check the pilot"));
+  const one = page.getByRole("group", { name: "Check the pilot" });
+  const two = page.getByRole("group", { name: "Review risks" });
+  await expect
+    .element(one.getByRole("textbox", { name: "Instructions for the worker" }))
+    .toHaveValue("");
+  await expect
+    .element(two.getByRole("textbox", { name: "Instructions for the worker" }))
+    .toHaveValue("");
+  await userEvent.click(two.getByRole("button", { name: "Include task notes" }));
+  await expect
+    .element(two.getByRole("textbox", { name: "Instructions for the worker" }))
+    .toHaveValue("Read the brief");
+  await userEvent.fill(one.getByRole("textbox", { name: "Task title" }), "Public title");
+  await userEvent.fill(
+    one.getByRole("textbox", { name: "Instructions for the worker" }),
+    "Check only public material",
+  );
+  await userEvent.click(one.getByRole("checkbox", { name: "Use a separate Git worktree" }));
+  await userEvent.selectOptions(
+    two.getByRole("combobox", { name: "Worker model" }),
+    JSON.stringify([remote, "beta"]),
+  );
+  await expect.element(send).toBeEnabled();
+  await screen.rerender(view(false));
+  await expect.element(send).toBeDisabled();
+  await screen.rerender(view(true, true));
+  await expect.element(button(/^Working/)).toBeDisabled();
+  await screen.rerender(view(true));
+  await userEvent.click(check("Check the pilot"));
+  await userEvent.click(check("Check the pilot"));
+  await userEvent.click(send);
+  expect(sent).toEqual([
+    [
+      {
+        id: "first",
+        title: "Public title",
+        description: "Check only public material",
+        instanceId: local,
+        model: "alpha",
+        isolation: "shared",
+      },
+      {
+        id: "second",
+        title: "Review risks",
+        description: "Read the brief",
+        instanceId: remote,
+        model: "beta",
+        isolation: "worktree",
+      },
+    ],
+  ]);
+  expect(saved[0]?.description).toBe("Private notes");
 });
 
 function openDraft() {

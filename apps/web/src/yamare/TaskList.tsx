@@ -6,7 +6,8 @@ import type { WorkerTask } from "@t3tools/client-runtime/yamare/worker-tasks";
 import type { ProjectSpaceTask } from "@t3tools/contracts/projectSpace";
 import { T, useGT } from "gt-react";
 import { ChevronRightIcon, ListFilterIcon, PlusIcon, XIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { createStore, useStore } from "zustand";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -36,8 +37,33 @@ export function isWorker(task: ListedTask): task is WorkerTask {
   return "row" in task;
 }
 
+// One per open dock and tab. Searches and selections never go to local storage or another project.
+export function createTaskListView() {
+  let top = 0;
+  return {
+    filters: createStore(() => ({
+      filtering: false,
+      text: "",
+      status: "",
+      open: {} as Readonly<Record<string, boolean>>,
+      filteredOpen: {} as Readonly<Record<string, boolean>>,
+      expanded: null as string | null,
+    })),
+    restore: (pane: HTMLDivElement | null) => {
+      if (!pane) return;
+      pane.scrollTop = top;
+      return () => {
+        top = pane.scrollTop;
+      };
+    },
+  };
+}
+
+export type TaskListView = ReturnType<typeof createTaskListView>;
+
 export function TaskList({
   projectName,
+  view,
   tasks,
   onEdit,
   renderDetails,
@@ -47,6 +73,7 @@ export function TaskList({
   add,
 }: {
   projectName: string;
+  view: TaskListView;
   tasks: readonly ListedTask[];
   onEdit: (task: ProjectSpaceTask) => void;
   renderDetails: (worker: WorkerTask) => ReactNode;
@@ -56,12 +83,8 @@ export function TaskList({
   add?: { label: string; run: () => void } | null;
 }) {
   const gt = useGT();
-  const [filtering, setFiltering] = useState(false);
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState("");
-  const [open, setOpen] = useState<Readonly<Record<string, boolean>>>({});
-  const [filteredOpen, setFilteredOpen] = useState<Readonly<Record<string, boolean>>>({});
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const { filtering, text, status, open, filteredOpen, expanded } = useStore(view.filters);
+  const change = view.filters.setState;
   const labels = useStatusLabels();
   const subtitleFor = (task: ListedTask) =>
     isWorker(task)
@@ -94,10 +117,7 @@ export function TaskList({
     statusFilter: null,
   });
   function closeFilters() {
-    setText("");
-    setStatus("");
-    setFilteredOpen({});
-    setFiltering(false);
+    change({ text: "", status: "", filteredOpen: {}, filtering: false });
   }
   return (
     <div className="flex min-h-full flex-col gap-2">
@@ -118,13 +138,13 @@ export function TaskList({
             placeholder={gt`Find tasks`}
             aria-label={gt`Find tasks`}
             className="min-w-24 flex-1"
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => change({ text: event.target.value })}
           />
           <select
             className="h-8 max-w-36 truncate rounded-lg border border-input bg-background px-1.5 text-sm"
             value={status}
             aria-label={gt`Filter by status`}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => change({ status: event.target.value })}
           >
             <option value="">{gt`All statuses`}</option>
             {DEFAULT_STATUS_GROUP_ORDER.filter(
@@ -158,8 +178,8 @@ export function TaskList({
             aria-expanded={group.open}
             onClick={() =>
               filtered
-                ? setFilteredOpen({ ...filteredOpen, [group.key]: !group.open })
-                : setOpen({ ...open, [group.key]: !group.open })
+                ? change({ filteredOpen: { ...filteredOpen, [group.key]: !group.open } })
+                : change({ open: { ...open, [group.key]: !group.open } })
             }
           >
             <span>{labels[group.title as ListedTask["status"]] ?? group.title}</span>
@@ -177,7 +197,9 @@ export function TaskList({
                     type="button"
                     aria-expanded={worker ? viewing : undefined}
                     className="flex w-full items-center gap-2.5 rounded-xl px-2 py-2.5 text-start hover:bg-muted/70"
-                    onClick={() => (worker ? setExpanded(viewing ? null : task.id) : onEdit(task))}
+                    onClick={() =>
+                      worker ? change({ expanded: viewing ? null : task.id }) : onEdit(task)
+                    }
                   >
                     {icon ?? <ProjectMark name={projectName} large />}
                     <span className="min-w-0 flex-1">
@@ -220,7 +242,7 @@ export function TaskList({
           title={gt`Filter tasks`}
           aria-expanded={filtering}
           className="size-10 sm:size-10"
-          onClick={() => (filtering ? closeFilters() : setFiltering(true))}
+          onClick={() => (filtering ? closeFilters() : change({ filtering: true }))}
         >
           <ListFilterIcon className="size-5" />
         </Button>

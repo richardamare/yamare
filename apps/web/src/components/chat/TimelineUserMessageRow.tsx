@@ -1,4 +1,5 @@
 import {
+  batchRequestDisplay,
   existingThreadRequestDisplay,
   workerRequestDisplay,
 } from "@t3tools/client-runtime/yamare/worker-tasks";
@@ -1543,7 +1544,10 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   const [expanded, setExpanded] = useState(false);
   const [showRequest, setShowRequest] = useState(false);
   const worker = workerRequestDisplay(props.text, props.messageId);
-  const visibleBrief = worker?.text ?? existingThreadRequestDisplay(props.text, props.messageId);
+  const visibleBrief =
+    worker?.text ??
+    existingThreadRequestDisplay(props.text, props.messageId) ??
+    batchRequestDisplay(props.text, props.messageId);
   const revealForFind = () => {
     setExpanded(true);
     if (visibleBrief) setShowRequest(true);

@@ -1,3 +1,4 @@
+import { projectDelegationWarning } from "../project/projectDelegation.ts";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
 import {
@@ -1903,6 +1904,14 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const sql = yield* SqlClient.SqlClient;
 
+  const checkAssignment = (launch: Parameters<typeof projectDelegationWarning>[1]) =>
+    projectDelegationWarning(sql, launch).pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to check project assignments.")),
+      Effect.flatMap((warning) =>
+        warning ? Effect.fail(failure("invalid_request", warning)) : Effect.void,
+      ),
+    );
+
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
       Effect.mapError((error) =>
@@ -3711,6 +3720,13 @@ const make = Effect.gen(function* () {
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
+        yield* checkAssignment({
+          threadId: scope.thread.threadId,
+          runId: null,
+          key: input.clientRequestId,
+          model: null,
+          isolation: input.isolation ?? "shared",
+        });
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
@@ -3761,6 +3777,15 @@ const make = Effect.gen(function* () {
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
         skipAdvertisedModelCheck: isRetryOfAcceptedDelegation,
       });
+      if (!isRetryOfAcceptedDelegation) {
+        yield* checkAssignment({
+          threadId: parent.thread.id,
+          runId: parentRun.id,
+          key: input.clientRequestId,
+          model: target.modelSelection,
+          isolation: input.isolation ?? "shared",
+        });
+      }
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,

@@ -11,6 +11,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import {
   PROJECT_SPACE_KNOWLEDGE_MAX_TOTAL_CHARS,
@@ -34,6 +35,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSpaces from "./ProjectSpaces.ts";
+import { delegationSuffix, projectDelegationWarning } from "./projectDelegation.ts";
 
 const layerServices = Layer.mergeAll(EventSink.layer, ProjectSpaces.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(EventStore.layer, ProjectionStore.layer, ProjectStore.layer)),
@@ -259,6 +261,232 @@ describe("ProjectSpaces", () => {
   );
 
   it.effect(
+    "matches parallel workers by the exact request, regardless of launch order or identical titles",
+    () =>
+      Effect.gen(function* () {
+        const spaces = yield* ProjectSpaces.ProjectSpaces;
+        const sql = yield* SqlClient.SqlClient;
+        yield* createProject(alpha);
+        yield* createProject(beta);
+        const lead = yield* createThread("lead", alpha);
+        const directChild = (id: string, projectId = alpha) =>
+          createThread(id, projectId, {
+            lineage: { parentThreadId: lead, relationshipToParent: "subagent", rootThreadId: lead },
+          });
+        const second = yield* directChild("second");
+        const first = yield* directChild("first");
+        const other = yield* directChild("other");
+        const outside = yield* directChild("outside", beta);
+        const messageId = MessageId.make("group");
+        const entry = (batchIndex: number): ProjectSpaceTask => ({
+          ...task(null),
+          id: `task-${batchIndex}`,
+          description: `private-${batchIndex}`,
+          status: "In Progress",
+          dispatch: {
+            kind: "batch",
+            batchIndex,
+            coordinatorThreadId: lead,
+            messageId,
+            requestedAt: at,
+            delivered: false,
+          },
+        });
+        const input = {
+          projectId: alpha,
+          expectedRevision: 0,
+          ...empty,
+          coordinatorThreadId: lead,
+          tasks: [entry(1), entry(2), entry(3)],
+        };
+        const valid = Schema.is(ProjectSpaceSaveInput);
+        assert.isTrue(valid(input));
+        assert.isFalse(valid({ ...input, tasks: [entry(1), { ...entry(1), id: "another" }] }));
+        assert.isFalse(valid({ ...input, tasks: [entry(0)] }));
+        assert.isFalse(
+          valid({
+            ...input,
+            tasks: [{ ...entry(1), dispatch: { ...entry(1).dispatch, batchIndex: undefined } }],
+          }),
+        );
+        yield* spaces.save(input);
+        const current = () => spaces.get(alpha).pipe(Effect.map((space) => space.tasks));
+        assert.isFalse((yield* current())[1]?.dispatch?.delivered);
+        yield* sql`INSERT INTO orchestration_v2_projection_messages
+        (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES (${messageId}, ${lead}, 'group-run', 'user', 0, ${at}, ${at}, '{}')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_runs
+        (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES ('group-run', ${lead}, 1, 'claudeAgent', 'running', ${at}, '{}')`;
+        const worker = (
+          key: string,
+          thread: ThreadId,
+          model: string,
+          session = "test",
+          run = "group-run",
+        ) => {
+          const node = `node:delegated-task:${encodeURIComponent(`command:mcp:${session}:delegate-task:${encodeURIComponent(key)}`)}`;
+          return sql`INSERT INTO orchestration_v2_projection_subagents
+          (subagent_id, thread_id, run_id, parent_node_id, provider, origin, status, updated_at, payload_json, child_thread_id)
+          VALUES (${node}, ${lead}, ${run}, 'root', 'claudeAgent', 'app_owned', 'completed', ${at},
+             ${JSON.stringify({ result: `Result for ${thread}`, model })}, ${thread})`;
+        };
+        yield* worker("group-w2", second, "beta-model");
+        yield* worker("group-w11", other, "ignore");
+        yield* worker("group-w1", other, "ignore", "other-session", "other-run");
+        yield* worker("group-w3", outside, "ignore");
+        const partial = yield* current();
+        assert.equal(partial[0]?.status, "In Progress");
+        assert.isTrue(partial[0]?.dispatch?.delivered);
+        assert.isNull(partial[0]?.threadId);
+        assert.isNull(partial[2]?.threadId);
+        assert.equal(partial[1]?.threadId, second);
+        assert.equal(partial[1]?.evidence?.model, "beta-model");
+        yield* worker("group-w1", first, "alpha-model");
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status='completed' WHERE run_id='group-run'`;
+        const complete = yield* current();
+        assert.deepEqual(
+          complete.map((item) => [
+            item.status,
+            item.threadId,
+            item.evidence?.text,
+            item.description,
+          ]),
+          [
+            ["To Verify", first, "Result for first", "private-1"],
+            ["To Verify", second, "Result for second", "private-2"],
+            ["Needs You", null, undefined, "private-3"],
+          ],
+        );
+        assert.equal(complete[0]?.dispatch?.assignedThreadId, first);
+        assert.equal(complete[0]?.evidence?.model, "alpha-model");
+        assert.isUndefined(complete[2]?.dispatch?.assignedThreadId);
+        // A repeated key in a different MCP session on this turn is ambiguous.
+        yield* worker("group-w1", other, "ignore", "retry");
+        const duplicate = yield* current();
+        assert.isNull(duplicate[0]?.threadId);
+        assert.isUndefined(duplicate[0]?.evidence);
+        assert.equal(duplicate[0]?.status, "Needs You");
+        assert.equal(duplicate[1]?.threadId, second);
+        assert.equal((yield* spaces.get(alpha)).revision, 1);
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "guards tracked launches, keeps late receipts across saves and flags a changed model or workspace",
+    () =>
+      Effect.gen(function* () {
+        const spaces = yield* ProjectSpaces.ProjectSpaces;
+        const sql = yield* SqlClient.SqlClient;
+        yield* createProject(alpha);
+        const lead = yield* createThread("lead", alpha);
+        const first = RunId.make("initial");
+        const next = RunId.make("retry");
+        const model = { instanceId: ProviderInstanceId.make("chosen"), model: "selected" };
+        const entry = (batchIndex: number): ProjectSpaceTask => ({
+          ...task(null),
+          id: `item-${batchIndex}`,
+          status: "In Progress",
+          dispatch: {
+            kind: "batch",
+            batchIndex,
+            coordinatorThreadId: lead,
+            messageId: MessageId.make("message"),
+            requestedAt: at,
+            delivered: false,
+            requested: { ...model, isolation: "worktree" },
+          },
+        });
+        const leadSpace = {
+          ...empty,
+          coordinatorThreadId: lead,
+          projectId: alpha,
+          tasks: [entry(1), entry(2), entry(3), entry(4)],
+        };
+        yield* spaces.save({ ...leadSpace, expectedRevision: 0 });
+        yield* sql`INSERT INTO orchestration_v2_projection_messages
+        (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+        VALUES ('message', ${lead}, ${first}, 'user', 0, ${at}, ${at}, '{}')`;
+        yield* sql`INSERT INTO orchestration_v2_projection_runs
+        (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES (${first}, ${lead}, 1, 'claudeAgent', 'running', ${at}, '{}')`;
+        const check = (patch: Partial<Parameters<typeof projectDelegationWarning>[1]>) =>
+          projectDelegationWarning(sql, {
+            threadId: lead,
+            runId: first,
+            key: "message-w1",
+            model,
+            isolation: "worktree",
+            ...patch,
+          });
+        assert.isNull(yield* check({}));
+        assert.isString(yield* check({ key: undefined }));
+        assert.isString(yield* check({ key: "message-w11" }));
+        assert.isString(yield* check({ isolation: "shared" }));
+        assert.isString(yield* check({ model: { ...model, model: "other" } }));
+        assert.isString(
+          yield* check({ model: { ...model, instanceId: ProviderInstanceId.make("elsewhere") } }),
+        );
+        assert.isString(yield* check({ runId: null, model: null, key: undefined }));
+        yield* sql`UPDATE orchestration_v2_projection_runs SET status='completed' WHERE run_id=${first}`;
+        const paused = yield* spaces.get(alpha);
+        assert.isTrue(
+          paused.tasks.every(
+            (record) =>
+              record.status === "Needs You" && record.dispatch?.attention === "missing-worker",
+          ),
+        );
+        yield* spaces.save({
+          ...leadSpace,
+          tasks: paused.tasks.map((record, i) =>
+            i === 3 ? { ...record, status: "Cancelled" as const } : record,
+          ),
+          instructions: "Changed while paused",
+          expectedRevision: 1,
+        });
+        yield* sql`INSERT INTO orchestration_v2_projection_runs
+        (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+        VALUES (${next}, ${lead}, 2, 'claudeAgent', 'running', ${at}, '{}')`;
+        assert.isNull(yield* check({ runId: next, key: "unrelated" }));
+        assert.isNull(yield* check({ runId: next }));
+        assert.isString(yield* check({ runId: next, model: null }));
+        for (const index of [1, 2, 3, 4]) {
+          const child = yield* createThread(`child-${index}`, alpha, {
+            worktreePath: index === 3 ? null : `/tmp/isolated-${index}`,
+            lineage: { parentThreadId: lead, relationshipToParent: "subagent", rootThreadId: lead },
+          });
+          const node =
+            "node:delegated-task:command%3Amcp%3Anew" + delegationSuffix(`message-w${index}`);
+          const payload = JSON.stringify({
+            result: `proof-${index}`,
+            executedModel: "vendor-resolved-name",
+            modelSelection: index === 2 ? { ...model, model: "different" } : model,
+          });
+          yield* sql`INSERT INTO orchestration_v2_projection_subagents
+          (subagent_id,thread_id,run_id,parent_node_id,provider,origin,status,updated_at,payload_json,child_thread_id)
+          VALUES (${node},${lead},${next},'root','chosen','app_owned','completed',${at},${payload},${child})`;
+        }
+        assert.isString(yield* check({ runId: next }), "A new session must not launch a duplicate");
+        const result = yield* spaces.get(alpha);
+        assert.equal(result.revision, 2);
+        assert.deepEqual(
+          result.tasks.map((record) => [
+            record.status,
+            record.dispatch?.attention,
+            record.evidence?.text,
+          ]),
+          [
+            ["To Verify", undefined, "proof-1"],
+            ["Needs You", "different-target", "proof-2"],
+            ["Needs You", "different-target", "proof-3"],
+            ["Cancelled", undefined, undefined],
+          ],
+        );
+        assert.equal(result.tasks[0]?.evidence?.model, "vendor-resolved-name");
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
     "locates a single worker by the coordinator message and keeps review and owner evidence apart",
     () =>
       Effect.gen(function* () {
@@ -468,8 +696,15 @@ describe("ProjectSpaces", () => {
         yield* send(worker, lead, "wrong", 2);
         yield* send(bot, lead, "follow", 3);
         assert.isTrue(
-          (yield* current()).every((saved) => !saved.dispatch?.delivered && !saved.evidence),
+          (yield* current()).every(
+            (saved) =>
+              saved.dispatch?.delivered && !saved.dispatch.assignedThreadId && !saved.evidence,
+          ),
         );
+        yield* sql`INSERT INTO orchestration_v2_projection_runs
+          (run_id,thread_id,ordinal,provider,status,requested_at,payload_json)
+          VALUES ('follow', ${lead}, 1, 'claudeAgent', 'completed', ${at}, '{}')`;
+        assert.equal((yield* current())[0]?.status, "Needs You");
         yield* send(worker, lead, "follow", 4);
         yield* sql`INSERT INTO orchestration_v2_projection_subagents
         (subagent_id, thread_id, run_id, parent_node_id, provider, origin, status, updated_at, payload_json, child_thread_id)

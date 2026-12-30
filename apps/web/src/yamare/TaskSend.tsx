@@ -1,13 +1,21 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isThreadRunWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import { checkpoint, taskBrief, updateTask } from "@t3tools/client-runtime/yamare/worker-tasks";
+import {
+  batchBrief,
+  checkpoint,
+  restoreUnsentAssignments,
+  taskBrief,
+  updateTask,
+} from "@t3tools/client-runtime/yamare/worker-tasks";
 import {
   PROJECT_SPACE_MAX_TASKS,
   PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS as noteLimit,
   PROJECT_SPACE_TITLE_MAX_CHARS as titleLimit,
   type ProjectSpace,
+  type ProjectSpaceContent,
   type ProjectSpaceTask,
   type ProjectTaskDispatch,
+  type ProjectTaskTarget,
 } from "@t3tools/contracts/projectSpace";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
@@ -17,10 +25,11 @@ import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
-import { randomUUID } from "~/lib/utils";
+import { newMessageId, randomUUID } from "~/lib/utils";
 import { useLinkedThread } from "./useLinkedThread";
 import { ModelField, SELECT_STYLE, useModelChoice } from "./ModelField";
 import type { EditorProps, TaskIntent } from "./TaskEditor";
+import { BatchForm } from "./BatchForm";
 import { HandoffForm } from "./HandoffForm";
 import { TaskHeading } from "./TaskHeading";
 import { newSendAttempt, useProjectActions } from "./projectSpace";
@@ -33,6 +42,7 @@ function useCoordinatorSend(
 ) {
   const gt = useGT();
   const [base] = useState(initial);
+  const [messageId] = useState(newMessageId);
   const coordinator = base.coordinatorThreadId;
   const shell = useLinkedThread(
     coordinator ? scopeThreadRef(project.environmentId, coordinator) : null,
@@ -63,43 +73,67 @@ function useCoordinatorSend(
 
   async function send(
     makeBrief: (id: string) => string,
-    record?: {
+    records: ReadonlyArray<{
       task: ProjectSpaceTask;
       kind: ProjectTaskDispatch["kind"];
       targetThreadId?: ThreadId;
-    },
+      requested?: ProjectTaskTarget;
+    }> = [],
   ) {
     if (!coordinator || error || !actions.canEdit) return;
-    const current = (attempt.current ??= newSendAttempt());
+    const current = (attempt.current ??= newSendAttempt(messageId));
     const text = makeBrief(current.messageId);
-    let revision = base.revision;
+    let saved = base;
     // Record the intent before dispatch. If the socket is lost, the server can recover
     // the exact coordinator turn from its message ID. Nothing ever retries in the background.
-    if (record) {
-      const task: ProjectSpaceTask = {
-        ...record.task,
-        status: record.kind === "review" ? "In Review" : "In Progress",
-        updatedAt: current.createdAt,
-        capture: undefined,
-        // Keep any earlier review attached until the new reviewer supplies evidence.
-        dispatch: {
-          kind: record.kind,
-          ...(record.targetThreadId ? { targetThreadId: record.targetThreadId } : {}),
-          coordinatorThreadId: coordinator,
-          messageId: current.messageId,
-          requestedAt: current.createdAt,
-          delivered: false,
-        },
-      };
-      const saved = await actions.update(base, updateTask(base, task));
-      revision = saved.revision;
+    if (records.length) {
+      // Save every assignment in one revision before making the single coordinator request.
+      let content: ProjectSpaceContent = base;
+      for (const [index, record] of records.entries()) {
+        const task: ProjectSpaceTask = {
+          ...record.task,
+          status: record.kind === "review" ? "In Review" : "In Progress",
+          updatedAt: current.createdAt,
+          capture: undefined,
+          // Keep any earlier review attached until the new reviewer supplies evidence.
+          dispatch: {
+            kind: record.kind,
+            ...(record.requested ? { requested: record.requested } : {}),
+            ...(record.kind === "batch" ? { batchIndex: index + 1 } : {}),
+            ...(record.targetThreadId ? { targetThreadId: record.targetThreadId } : {}),
+            coordinatorThreadId: coordinator,
+            messageId: current.messageId,
+            requestedAt: current.createdAt,
+            delivered: false,
+          },
+        };
+        content = updateTask(content, task);
+      }
+      saved = await actions.update(base, content);
     }
-    try {
-      await actions.message(project.projectId, coordinator, text, current, revision);
-    } catch (cause) {
-      setUnconfirmed(true);
+    const unsent = await actions
+      .message(project.projectId, coordinator, text, current, saved.revision)
+      .catch((cause: unknown) => {
+        setUnconfirmed(true);
+        refresh();
+        throw cause;
+      });
+    if (unsent) {
+      if (records.length) {
+        const latest = unsent.space ?? saved;
+        const originals = records.map(
+          ({ task }) => base.tasks.find((item) => item.id === task.id) ?? task,
+        );
+        const rollback = restoreUnsentAssignments(latest, originals, current.messageId);
+        if (!rollback || !(await actions.update(latest, rollback).catch(() => null))) {
+          refresh();
+          throw new Error(
+            gt`Nothing was sent. Check My tasks and clear the unsent requests before trying again.`,
+          );
+        }
+      }
       refresh();
-      throw cause;
+      throw unsent.error;
     }
     refresh();
     close();
@@ -108,6 +142,7 @@ function useCoordinatorSend(
 
   return {
     shell,
+    messageId,
     base,
     send,
     run: operation.run,
@@ -163,7 +198,7 @@ export function WorkerEditor({
     return (review ? gt`Review · ${{ task }}` : task).slice(0, titleLimit);
   });
   // Existing notes stay personal when continuing a worker or asking a separate reviewer.
-  const [description, setDescription] = useState(() => (previous ? "" : (from?.description ?? "")));
+  const [description, setDescription] = useState("");
   const [isolated, setIsolated] = useState(false);
   const [track, setTrack] = useState(true);
   const keep = track || !!bot;
@@ -204,6 +239,14 @@ export function WorkerEditor({
             updatedAt: now,
             threadId: null,
           });
+    const requested: ProjectTaskTarget | undefined =
+      !direct && agent.selection
+        ? {
+            instanceId: agent.selection.instanceId,
+            model: agent.selection.model,
+            isolation: isolated && !review ? "worktree" : "shared",
+          }
+        : undefined;
     const kind = review ? "review" : bot ? "assistant" : following ? "followup" : "delegate";
     await delivery.send(
       (requestId) =>
@@ -212,21 +255,24 @@ export function WorkerEditor({
           description,
           requestId,
           environmentId: project.environmentId,
-          isolation: isolated && !review ? "worktree" : "shared",
+          isolation: requested?.isolation ?? "shared",
           ...(target && review ? { reviewOf: target } : {}),
           ...(target && direct
             ? { followup: target, ...(bot ? { assistantName: bot.name } : {}) }
-            : agent.selection
-              ? { instanceId: agent.selection.instanceId, model: agent.selection.model }
+            : requested
+              ? { instanceId: requested.instanceId, model: requested.model }
               : {}),
         }),
       keep
-        ? {
-            task: bot && direct ? { ...task, threadId: bot.threadId } : task,
-            kind,
-            ...(target && direct ? { targetThreadId: target } : {}),
-          }
-        : undefined,
+        ? [
+            {
+              task: bot && direct ? { ...task, threadId: bot.threadId } : task,
+              kind,
+              ...(requested ? { requested } : {}),
+              ...(target && direct ? { targetThreadId: target } : {}),
+            },
+          ]
+        : [],
     );
   };
   return (
@@ -265,6 +311,11 @@ export function WorkerEditor({
             onChange={(event) => setDescription(event.target.value)}
           />
         </label>
+        {!previous && !review && from?.description && !description && (
+          <Button size="xs" variant="outline" onClick={() => setDescription(from.description)}>
+            <T>Include task notes</T>
+          </Button>
+        )}
         {!previous && !review && delivery.base.assistants.length > 0 && (
           <label className="grid gap-1.5 text-sm font-medium">
             <T>Assign to</T>
@@ -360,6 +411,40 @@ export function WorkerEditor({
         </Button>
       </div>
     </div>
+  );
+}
+
+export function BatchEditor({ ids, ...props }: EditorProps & { ids: readonly string[] }) {
+  const delivery = useCoordinatorSend(props, props.space);
+  const agent = useModelChoice(props.project, delivery.shell?.modelSelection);
+  const allowed = new Set(ids);
+  return (
+    <BatchForm
+      messageId={delivery.messageId}
+      entries={delivery.base.tasks.filter((task) => allowed.has(task.id))}
+      models={agent.entries}
+      suggested={agent.selection}
+      busy={delivery.busy}
+      disabled={delivery.disabled}
+      close={props.close}
+      notice={delivery.notice}
+      send={(selected) =>
+        void delivery.run(() =>
+          delivery.send(
+            (id) =>
+              batchBrief(
+                id,
+                selected.map(({ assignment }) => assignment),
+              ),
+            selected.map(({ task, assignment: { instanceId, model, isolation } }) => ({
+              task,
+              kind: "batch",
+              requested: { instanceId, model, isolation },
+            })),
+          ),
+        )
+      }
+    />
   );
 }
 
