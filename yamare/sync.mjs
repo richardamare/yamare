@@ -40,6 +40,9 @@ const removed = [
   /^\.macroscope\//,
   /^\.task-cache\.json$/,
   /^scripts\/notify-discord-release[^/]*\.ts$/,
+  /^apps\/server\/scripts\/record-fx-acp-replay-fixture\.ts$/,
+  /^packages\/provider-fx\/src\/client\.ts$/,
+  /^docs\/user\/providers-fx\.md$/,
 ];
 const owned = [
   /^(\.github|yamare|assets|apps\/desktop\/resources\/dmg)\//,
@@ -211,6 +214,7 @@ export function verify(context = production, log = console.log) {
     for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
       for (const [name, version] of Object.entries(manifest[section] ?? {})) {
         if (
+          (section !== "devDependencies" && name === "@t3tools/provider-fx") ||
           /^(?:vercel$|@vercel\/)/.test(name) ||
           /^npm:(?:vercel(?:@|$)|@vercel\/)/.test(version)
         ) {

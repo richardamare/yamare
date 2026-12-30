@@ -308,13 +308,18 @@ NodeTest.test(
     };
     for (const manifest of [
       { dependencies: { "@vercel/analytics": "1.0.0" } },
+      { dependencies: { "@t3tools/provider-fx": "workspace:*" } },
+      { optionalDependencies: { "@t3tools/provider-fx": "workspace:*" } },
       { devDependencies: { cli: "npm:vercel@latest" } },
       { scripts: { deploy: "vp exec vercel@latest deploy" } },
     ]) {
       setManifest(manifest);
       NodeAssert.throws(() => verify(context, quiet), /Vercel/);
     }
-    setManifest({ scripts: { test: "vp test run vercel-integration.test.ts" } });
+    setManifest({
+      devDependencies: { "@t3tools/provider-fx": "workspace:*" },
+      scripts: { test: "vp test run vercel-integration.test.ts" },
+    });
     verify(context, quiet);
   },
 );

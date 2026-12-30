@@ -51,7 +51,7 @@ import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import {
   resolveServerConfigVersionMismatch,
@@ -68,7 +68,7 @@ import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { t3ConnectMcpUrl } from "@t3tools/client-runtime/t3-connect-state";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
-import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
+import { TunnelLimitAlert, TunnelUsage, TunnelUsageSkeleton } from "../cloud/TunnelUsage";
 import { environmentCatalog } from "~/connection/catalog";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { readEnvironmentScope } from "~/state/session";
@@ -619,13 +619,13 @@ function CloudLinkSwitch({
   );
 }
 
-/** Tunnel meter, plus the upgrade prompt after the relay refuses a tunnel at the cap. */
+/** Use the actual relay refusal as the source of truth for the cap. */
 function T3ConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | null }) {
   const usage = useManagedTunnelUsage();
   const accountPage = useT3ConnectAccountPage();
   const openAccountPage = accountPage.open;
   // Usage when the relay refused. The relay also counts tunnels still being set up, so only
-  // a freed tunnel or a higher cap clears the alert, not a meter that merely shows room.
+  // clear the alert after a tunnel is freed or the user retries.
   const [usedAtRefusal, setUsedAtRefusal] = useState<number | null>(null);
   if (tunnelLimit === null) {
     if (usedAtRefusal !== null) setUsedAtRefusal(null);
@@ -634,28 +634,18 @@ function T3ConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | 
   }
   const showLimitAlert =
     tunnelLimit !== null &&
-    !(usedAtRefusal !== null && usage.used !== null && usage.used < usedAtRefusal) &&
-    !(usage.limit !== null && usage.limit > tunnelLimit);
+    !(usedAtRefusal !== null && usage.used !== null && usage.used < usedAtRefusal);
   const meter =
-    usage.used !== null && usage.limit !== null ? (
-      <TunnelUsageMeter
+    usage.used !== null ? (
+      <TunnelUsage
         used={usage.used}
-        limit={usage.limit}
-        action={
-          // At the cap the alert below carries the same actions.
-          !openAccountPage || showLimitAlert ? null : usage.upgrade ? (
-            <InlineButton onClick={() => openAccountPage("t3-chat")}>
-              <T>Get more tunnels</T>
-            </InlineButton>
-          ) : usage.used >= usage.limit ? (
-            <InlineButton onClick={() => openAccountPage("t3-connect")}>
-              <T>Manage tunnels</T>
-            </InlineButton>
-          ) : null
+        limit={showLimitAlert ? tunnelLimit : null}
+        onManageTunnels={
+          openAccountPage && !showLimitAlert ? () => openAccountPage("t3-connect") : null
         }
       />
     ) : usage.loading ? (
-      <TunnelUsageMeterSkeleton />
+      <TunnelUsageSkeleton />
     ) : null;
   return (
     <>
@@ -664,8 +654,6 @@ function T3ConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | 
           {meter}
           {showLimitAlert ? (
             <TunnelLimitAlert
-              upgrade={usage.upgrade}
-              onLinkT3Chat={openAccountPage ? () => openAccountPage("t3-chat") : null}
               onManageTunnels={openAccountPage ? () => openAccountPage("t3-connect") : null}
             />
           ) : null}

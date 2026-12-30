@@ -17,6 +17,7 @@ Personal task notes stay in the environment until you choose to send them. Revie
 ## Network access
 
 - Yamare ships without an analytics destination. Product telemetry is off by default. A deployment can configure its own collection endpoint and policy. You can inspect the effective settings under Telemetry.
+- The desktop client has no built-in Vercel gateway, T3 Chat account link or subscription lookup. A self-hosted relay can enforce its own connection limits.
 - A signed release can check this repository on GitHub for updates. Local previews have no update feed.
 - Provider discovery, authentication, model catalogs, agent calls, source control, remote access, plugins and URLs you open can contact their respective services. Each service has its own data handling terms.
 - Copied desktop links use `yamare://` by default. A web deployment can set its own origin. Pairing links grant access. Share them only with the intended device.

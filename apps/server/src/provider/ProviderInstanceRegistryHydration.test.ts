@@ -27,6 +27,14 @@ function settingsWith(overrides: Partial<ServerSettings>): ServerSettings {
 }
 
 describe("deriveProviderInstanceConfigMap", () => {
+  it("omits the mobile evaluation adapter from normal provider discovery", () => {
+    const drivers = Object.values(deriveProviderInstanceConfigMap(DEFAULT_SERVER_SETTINGS)).map(
+      (entry) => entry.driver,
+    );
+    expect(drivers).toEqual(expect.arrayContaining(["claudeAgent", "codex"]));
+    expect(drivers).not.toContain("fx");
+  });
+
   it("turns a machine-disabled instance on when a project enables it", () => {
     const settings = settingsWith({
       providerInstances: {

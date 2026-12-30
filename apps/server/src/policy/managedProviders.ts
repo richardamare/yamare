@@ -22,7 +22,6 @@ import {
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { copilotClient } from "@t3tools/provider-copilot/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
-import { fxClient } from "@t3tools/provider-fx/client";
 import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
@@ -49,7 +48,6 @@ const known = (
 const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
   copilotClient,
   cursorClient,
-  fxClient,
   kiroClient,
   museClient,
   openCodeClient,
@@ -315,15 +313,16 @@ export function makeManagedProviders(
   | { readonly _tag: "Invalid"; readonly reason: string } {
   // Windows reads a variable name without regard to case, so there a lock covers every spelling.
   const variableKey = (name: string) => (platform === "win32" ? name.toUpperCase() : name);
+  // Retired drivers can occur in an old policy. Keep enforcing the rest of
+  // the policy without registering or starting those providers.
   for (const driver of limits.allowedDrivers ?? []) {
-    if (driver !== "grok" && !KNOWN_DRIVERS.has(driver)) {
+    if (driver !== "grok" && driver !== "fx" && !KNOWN_DRIVERS.has(driver)) {
       return { _tag: "Invalid", reason: `"${driver}" in allowedDrivers is not a known provider` };
     }
   }
   const pins = new Map<ProviderDriverKind, ManagedProviderInstance>();
   for (const [rawDriver, pin] of Object.entries(limits.instances ?? {})) {
-    // A policy from before the ACP driver was retired must still enforce its allowlist.
-    if (rawDriver === "grok") continue;
+    if (rawDriver === "grok" || rawDriver === "fx") continue;
     const driver = ProviderDriverKind.make(rawDriver);
     const known = KNOWN_DRIVERS.get(driver);
     if (known === undefined) {

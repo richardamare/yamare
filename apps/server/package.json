@@ -14,6 +14,12 @@
     "dist"
   ],
   "type": "module",
+  "imports": {
+    "#provider-drivers": {
+      "yamare-mobile-eval": "./scripts/mobileEvaluationDrivers.ts",
+      "default": "./src/provider/builtInDrivers.ts"
+    }
+  },
   "scripts": {
     "dev": "node scripts/dev.ts",
     "dev:built": "vp run dev",
@@ -27,7 +33,6 @@
     "record:claude-replay": "bun scripts/record-claude-agent-sdk-replay-fixture.ts",
     "record:cursor-replay": "node --env-file-if-exists=../../.env --experimental-strip-types scripts/record-cursor-agent-sdk-replay-fixture.ts",
     "record:pi-replay": "node scripts/record-pi-rpc-replay-fixture.ts",
-    "record:fx-replay": "node scripts/record-fx-acp-replay-fixture.ts",
     "record:kiro-replay": "node scripts/record-kiro-acp-replay-fixture.ts",
     "record:muse-replay": "node scripts/record-muse-msp-replay-fixture.ts",
     "generate": "graphqlgen",
@@ -51,7 +56,6 @@
     "@t3tools/provider-copilot": "workspace:*",
     "@t3tools/provider-core": "workspace:*",
     "@t3tools/provider-cursor": "workspace:*",
-    "@t3tools/provider-fx": "workspace:*",
     "@t3tools/provider-kiro": "workspace:*",
     "@t3tools/provider-muse": "workspace:*",
     "@t3tools/provider-opencode": "workspace:*",
@@ -98,6 +102,7 @@
     "@opencode-ai/sdk": "^1.3.15",
     "@t3tools/audio-cpp": "workspace:*",
     "@t3tools/contracts": "workspace:*",
+    "@t3tools/provider-fx": "workspace:*",
     "@t3tools/provider-testing": "workspace:*",
     "@t3tools/secret-provider-core": "workspace:*",
     "@t3tools/secret-provider-definitions": "workspace:*",

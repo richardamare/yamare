@@ -417,6 +417,7 @@ it.layer(layerPolicy)("ManagedPolicy.load", (it) => {
     Effect.gen(function* () {
       // A provider the policy cannot name would also escape its launch-setting rules.
       const everyDriver = BUILT_IN_DRIVERS.map((driver) => driver.driverKind);
+      assert.isFalse(everyDriver.includes(ProviderDriverKind.make("fx")));
       const allowingAll = yield* loadFrom(
         JSON.stringify({
           schemaVersion: 1,

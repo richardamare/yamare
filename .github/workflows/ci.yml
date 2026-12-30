@@ -83,6 +83,8 @@ jobs:
           src/components/Sidebar.browser.test.tsx
           src/yamare/Workspace.browser.test.tsx
           src/components/settings/AboutSettingsPanel.browser.test.tsx
+          src/components/cloud/TunnelUsage.browser.test.tsx
+          src/cloud/useCloudLinkController.browser.test.tsx
           src/components/ServerUpdateAction.browser.test.tsx
 
   desktop:

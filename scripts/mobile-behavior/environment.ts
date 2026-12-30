@@ -132,7 +132,16 @@ function writeScratch(baseDir: string) {
     NodeChildProcess.execFileSync("git", ["-C", workspace, ...args], { stdio: "ignore" });
   git("init", "-q");
   git("add", "-A");
-  git("-c", "user.name=eval", "-c", "user.email=eval@example.com", "commit", "-qm", "init");
+  git(
+    "-c",
+    "user.name=eval",
+    "-c",
+    "user.email=eval@example.com",
+    "commit",
+    "--no-gpg-sign",
+    "-qm",
+    "init",
+  );
   const launcher = NodePath.join(baseDir, "fx");
   NodeFS.writeFileSync(
     launcher,
@@ -190,6 +199,7 @@ export const startEnvironment = Effect.fn("environment.start")(function* (
     ChildProcess.make(
       "node",
       [
+        "--conditions=yamare-mobile-eval",
         "apps/server/src/bin.ts",
         "serve",
         "--host",

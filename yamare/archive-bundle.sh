@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+node yamare/check-bundle.mjs
+
 # The native-dependency audit needs the server's .mjs.map files even on release builds.
 tar -cf "${1:?expected destination .tar}" \
   --exclude='apps/desktop/dist-electron/*.map' \

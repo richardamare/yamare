@@ -16,6 +16,9 @@ tests=(
   apps/server/src/serverSettings.test.ts
   packages/shared/src/git.test.ts
   apps/server/src/mcp/McpHttpServer.test.ts
+  apps/server/src/mcp/AgentMcpServers.test.ts
+  apps/server/src/provider/ProviderInstanceRegistryHydration.test.ts
+  apps/server/src/policy/ManagedPolicy.test.ts
   apps/web/src/components/settings/settingsSearch.test.ts
   apps/server/src/cloud/bootService.test.ts
   apps/server/src/cloud/servicePreflight.test.ts
@@ -46,6 +49,7 @@ tests=(
   packages/client-runtime/src/environmentAccess.test.ts
   packages/client-runtime/src/threadReference.test.ts
   apps/server/src/auth/McpOAuth.test.ts
+  packages/client-runtime/src/relay/
   apps/web/src/hostedPairing.test.ts
   scripts/build-desktop-artifact.test.ts
   scripts/build-cli-archive.test.ts

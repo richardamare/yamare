@@ -98,6 +98,7 @@ yamare_preview_main() (
   version="$(yamare_preview_command node yamare/version.mjs preview)"
   yamare_preview_command node scripts/update-release-package-versions.ts "$version"
   yamare_preview_command vp run build:desktop:bundle
+  yamare_preview_command node yamare/check-bundle.mjs
   yamare_preview_command vp run dist:desktop:artifact --platform mac --arch arm64 \
     --target dmg --build-version "$version" --skip-build
   yamare_preview_command VERSION="$version" bash yamare/smoke.sh mac

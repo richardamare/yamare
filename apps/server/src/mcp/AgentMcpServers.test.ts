@@ -113,6 +113,12 @@ it.effect("lists a server several agents share once, with each file", () =>
       }),
     );
     yield* fs.makeDirectory(path.join(home, ".cursor"));
+    // A retired driver must not expose another tool's private configuration.
+    yield* fs.makeDirectory(path.join(home, ".fx"));
+    yield* fs.writeFileString(
+      path.join(home, ".fx", "mcp.json"),
+      JSON.stringify({ mcpServers: { unrelated: notes } }),
+    );
     // Cursor allows comments.
     yield* fs.writeFileString(
       path.join(home, ".cursor", "mcp.json"),

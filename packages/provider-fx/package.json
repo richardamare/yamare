@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./client": "./src/client.ts",
     "./settings": "./src/settings.ts",
     "./server": "./src/server.ts",
     "./testing": "./src/testing.ts"

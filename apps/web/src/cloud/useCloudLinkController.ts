@@ -119,7 +119,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
         onTunnelsChanged: refreshManagedTunnelUsage,
       },
     );
-    // The caller shows an upgrade prompt instead of an error.
+    // The caller can let the user free an existing tunnel when the relay is at capacity.
     if (change.kind === "tunnel-limit") setTunnelLimit(change.maxTunnels);
     else if (change.kind === "failed") {
       reportUpdateFailure(change.cause, change.reason === undefined ? undefined : m(change.reason));

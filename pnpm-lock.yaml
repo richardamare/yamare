@@ -1152,9 +1152,6 @@ importers:
       '@t3tools/provider-cursor':
         specifier: workspace:*
         version: link:../../packages/provider-cursor
-      '@t3tools/provider-fx':
-        specifier: workspace:*
-        version: link:../../packages/provider-fx
       '@t3tools/provider-kiro':
         specifier: workspace:*
         version: link:../../packages/provider-kiro
@@ -1288,6 +1285,9 @@ importers:
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@t3tools/provider-fx':
+        specifier: workspace:*
+        version: link:../../packages/provider-fx
       '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../../packages/provider-testing
@@ -1776,9 +1776,6 @@ importers:
       '@t3tools/provider-cursor':
         specifier: workspace:*
         version: link:../provider-cursor
-      '@t3tools/provider-fx':
-        specifier: workspace:*
-        version: link:../provider-fx
       '@t3tools/provider-kiro':
         specifier: workspace:*
         version: link:../provider-kiro

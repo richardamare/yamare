@@ -169,12 +169,12 @@ request displaces the oldest pending request from the largest group, counting th
 breaking ties against its own group. This keeps one network from reserving every slot. Many
 distinct networks can still displace each other.
 
-## T3 Chat plan cap link
+## Limits in Yamare
 
-T3 Chat uses WorkOS rather than Clerk, so accounts link by user consent via a shared secret. T3 Chat
-owns the link and plan state; the relay stores no copy and queries T3 Chat only when an account hits
-its default cap for a new environment, failing closed to the default cap without disrupting existing
-slots.
+The desktop and web clients count the active tunnels returned by a configured relay. When the
+relay refuses a new tunnel, the UI shows the reported limit and offers to manage environments.
+The clients have no T3 Chat link, subscription lookup or upgrade flow. The optional relay
+source retains its upstream wire protocol for deployments that need it.
 
 ## OAuth traps
 
