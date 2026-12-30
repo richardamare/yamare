@@ -33,7 +33,7 @@ const environmentFor = (
     baseDir: input.baseDir,
     stateDir: path.join(input.baseDir, "userdata"),
     desktopSettingsPath: path.join(input.baseDir, "userdata", "desktop-settings.json"),
-    serverRoot: "/opt/T3 Code/resources/app.asar",
+    serverRoot: "/opt/Yamare/resources/app.asar",
     appImagePath: Option.none(),
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
 
@@ -54,7 +54,7 @@ const commandIn = (
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const fs = yield* FileSystem.FileSystem;
-    const baseDir = input.baseDir ?? path.join(input.home, ".t3");
+    const baseDir = input.baseDir ?? path.join(input.home, ".yamare");
     yield* fs.makeDirectory(path.join(baseDir, "userdata"), { recursive: true });
     const make = DesktopCliCommand.make.pipe(
       Effect.provideService(
@@ -154,9 +154,9 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       expect((yield* command.state).installedPath).toBe(link);
       const installed = yield* command.install;
       expect(installed.installedPath).toBe(link);
-      expect(installed.launcherPath).toBe(path.join(home, ".t3", "bin", "t3"));
+      expect(installed.launcherPath).toBe(path.join(home, ".yamare", "bin", "t3"));
       expect(installed.pathSetup).toEqual({ file: "~/.zshrc", added: false });
-      expect(yield* fs.readLink(link)).toBe(path.join(home, ".t3", "bin", "t3"));
+      expect(yield* fs.readLink(link)).toBe(path.join(home, ".yamare", "bin", "t3"));
       expect((yield* command.install).installedPath).toBe(link);
 
       // Add to PATH appends one line, once, and keeps a final line with no newline intact.
@@ -175,7 +175,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
 
       expect((yield* command.uninstall).installedPath).toBeNull();
       expect(yield* fs.exists(link)).toBe(false);
-      expect(yield* fs.exists(path.join(home, ".t3", "bin", "t3"))).toBe(true);
+      expect(yield* fs.exists(path.join(home, ".yamare", "bin", "t3"))).toBe(true);
       // Removed stays removed: first launch never installs again.
       yield* command.installOnFirstLaunch;
       expect(yield* fs.exists(link)).toBe(false);
@@ -192,7 +192,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       // chosen another, so first launch leaves it to Settings, where Install still works.
       for (const left of ["userdata/desktop-settings.json", "bin/t3"]) {
         const upgradedHome = yield* fs.makeTempDirectoryScoped();
-        const leftFile = path.join(upgradedHome, ".t3", left);
+        const leftFile = path.join(upgradedHome, ".yamare", left);
         yield* fs.makeDirectory(path.dirname(leftFile), { recursive: true });
         yield* fs.writeFileString(leftFile, `#!/bin/sh\n# ${DesktopCliShim.MARKER}\n`);
         const upgraded = yield* commandIn({ home: upgradedHome, env });
@@ -236,7 +236,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         expect(yield* fs.exists(path.join(besideHome, "bin", "t3"))).toBe(false);
       }
 
-      const launcher = path.join(home, ".t3", "bin", "t3");
+      const launcher = path.join(home, ".yamare", "bin", "t3");
       yield* fs.writeFileString(launcher, "npm's t3\n");
       env.PATH = path.dirname(launcher);
       expect(yield* command.state).toMatchObject({ onPath: false, shadowedBy: launcher });
@@ -262,7 +262,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
 
       registry.failReads = false;
       const launcherDir = DesktopCliShim.launcherPath(
-        environmentFor(path, { home, baseDir: `${home}/.t3`, platform: "win32" }),
+        environmentFor(path, { home, baseDir: `${home}/.yamare`, platform: "win32" }),
       ).replace(/[\\/]t3\.cmd$/, "");
       yield* command.install;
       expect(registry.path).toBe(`${userPath};${launcherDir}`);
@@ -292,7 +292,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped();
       const launcherDir = DesktopCliShim.launcherPath(
-        environmentFor(path, { home, baseDir: `${home}/.t3`, platform: "win32" }),
+        environmentFor(path, { home, baseDir: `${home}/.yamare`, platform: "win32" }),
       ).replace(/[\\/]t3\.cmd$/, "");
       const native = { path: "C:\\Tools", fail: false };
       const store: DesktopCliCommand.WindowsUserPathStoreService = {
@@ -346,11 +346,21 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         const home = yield* fs.makeTempDirectoryScoped();
         const linuxHome = yield* fs.makeTempDirectoryScoped();
         const aliasDir = `${linuxHome}/alias`;
-        const distroPath = `${aliasDir}:${linuxHome}/.local/bin:/usr/bin:/bin`;
+        // A real login shell reads the host's /etc/profile, which may add its own t3 to PATH.
+        const bin = path.join(linuxHome, "test-bin");
+        yield* fs.makeDirectory(bin);
+        yield* fs.writeFileString(
+          path.join(bin, "getent"),
+          '#!/bin/sh\necho "test:x:0:0::$HOME:$HOME/test-bin/login"\n',
+          { mode: 0o755 },
+        );
+        yield* fs.writeFileString(
+          path.join(bin, "login"),
+          '#!/bin/sh\necho "Welcome to Ubuntu"\nexec /bin/sh -c "$2"\n',
+          { mode: 0o755 },
+        );
+        const distroPath = `${bin}:${aliasDir}:${linuxHome}/.local/bin:/usr/bin:/bin`;
         const distroEnv = { HOME: linuxHome, PATH: distroPath, WSL_DISTRO_NAME: "Ubuntu" };
-        for (const profile of [".profile", ".zprofile"]) {
-          yield* fs.writeFileString(path.join(linuxHome, profile), "echo 'Welcome to Ubuntu'\n");
-        }
         // Stands in for wsl.exe: the script runs in a real shell, and nothing else may be spawned.
         const real = yield* ChildProcessSpawner.ChildProcessSpawner;
         const wslArgs: Array<ReadonlyArray<unknown>> = [];
@@ -364,9 +374,9 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         });
         const command = yield* commandIn({ home, platform: "win32", wslOnly: "Ubuntu" }, spawner);
         const installed = `${linuxHome}/.local/bin/t3`;
-        const runT3 = () =>
+        const runT3 = (homeOverride?: string) =>
           NodeChildProcess.spawnSync(installed, ["--version"], {
-            env: distroEnv,
+            env: { ...distroEnv, T3CODE_HOME: homeOverride },
             encoding: "utf8",
           });
 
@@ -389,7 +399,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         yield* fs.remove(aliasDir, { recursive: true });
 
         // Each app version stages a new runtime and prunes old ones; the backend moves `current`.
-        const runtimes = path.join(linuxHome, ".t3", "wsl-runtime");
+        const runtimes = path.join(linuxHome, ".yamare", "wsl-runtime");
         for (const id of ["sha256-old", "sha256-new"]) {
           yield* fs.makeDirectory(path.join(runtimes, id), { recursive: true });
           yield* fs.writeFileString(
@@ -402,9 +412,17 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         }
         yield* fs.remove(path.join(runtimes, "sha256-old"), { recursive: true });
         // Pruning spares a runtime only while a process names its real folder.
-        expect(runT3().stdout).toBe(
-          `${path.join(yield* fs.realPath(runtimes), "sha256-new", "t3")} --version via ${installed}\n`,
-        );
+        const expected = `${path.join(yield* fs.realPath(runtimes), "sha256-new", "t3")} --version via ${installed}\n`;
+        for (const homeOverride of [
+          undefined,
+          "~/.t3",
+          `${linuxHome}/.t3/userdata`,
+          "~/.t3/dev/",
+        ]) {
+          expect(runT3(homeOverride).stdout).toBe(expected);
+        }
+        expect(runT3("~/another-profile").status).toBe(127);
+        expect(yield* fs.exists(path.join(linuxHome, ".t3"))).toBe(false);
 
         const theirs = path.join(linuxHome, "bin", "t3");
         yield* fs.makeDirectory(path.dirname(theirs), { recursive: true });
@@ -413,7 +431,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         expect(yield* fs.exists(installed)).toBe(false);
         expect(yield* fs.readFileString(theirs)).toBe("npm's t3\n");
         // The launcher the Windows command uses is never written in WSL-only mode.
-        expect(yield* fs.exists(path.join(home, ".t3", "bin", "t3.cmd"))).toBe(false);
+        expect(yield* fs.exists(path.join(home, ".yamare", "bin", "t3.cmd"))).toBe(false);
       }),
   );
   it.effect.skipIf(!hasPosixShell)(
@@ -423,7 +441,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const home = yield* fs.makeTempDirectoryScoped();
-        const launcher = path.join(home, ".t3", "bin", "t3.cmd");
+        const launcher = path.join(home, ".yamare", "bin", "t3.cmd");
         yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
         yield* fs.writeFileString(launcher, "");
         // A distro that fails to start prints nothing.

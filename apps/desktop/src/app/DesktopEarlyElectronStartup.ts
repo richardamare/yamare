@@ -10,15 +10,15 @@ import {
   type LinuxPasswordStorePreference,
 } from "../linuxSecretStorage.ts";
 import {
-  resolveDesktopBaseDir,
+  resolveDesktopHome,
   resolveDesktopStateDir,
-  type JoinPath,
+  type DesktopHomePath,
 } from "./DesktopStatePaths.ts";
 
 interface EarlyDesktopSettingsInput {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDirectory: string;
-  readonly joinPath: JoinPath;
+  readonly path: DesktopHomePath;
   readonly readFileString: (path: string) => string;
 }
 
@@ -53,21 +53,20 @@ const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
 function resolveEarlyDesktopSettingsPath(input: {
   readonly env: NodeJS.ProcessEnv;
   readonly homeDirectory: string;
-  readonly joinPath: JoinPath;
+  readonly path: DesktopHomePath;
 }): string {
-  const t3Home = Option.fromUndefinedOr(input.env.T3CODE_HOME);
-  const baseDir = resolveDesktopBaseDir({
+  const { baseDir, t3Home } = resolveDesktopHome({
     homeDirectory: input.homeDirectory,
-    joinPath: input.joinPath,
-    t3Home,
+    path: input.path,
+    t3Home: Option.fromUndefinedOr(input.env.T3CODE_HOME),
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,
     isDevelopment: isDevelopmentEnvironment(input.env),
-    joinPath: input.joinPath,
+    joinPath: input.path.join,
     t3Home,
   });
-  return input.joinPath(stateDir, "desktop-settings.json");
+  return input.path.join(stateDir, "desktop-settings.json");
 }
 
 export function resolveEarlyLinuxPasswordStorePreference(
@@ -185,7 +184,7 @@ export function restoreEarlyLinuxDeviceScaleFactor(
 ): void {
   // Keep this separate from desktop-settings.json: the settings service rewrites
   // that document, and Chromium needs the value before that service is available.
-  const path = input.joinPath(
+  const path = input.path.join(
     resolveEarlyDesktopSettingsPath(input),
     "..",
     "linux-device-scale-factor",

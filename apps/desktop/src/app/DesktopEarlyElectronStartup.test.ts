@@ -9,13 +9,13 @@ import {
 } from "./DesktopEarlyElectronStartup.ts";
 
 describe("DesktopEarlyElectronStartup", () => {
-  const joinPath = NodePath.posix.join;
+  const path = NodePath.posix;
 
   it("reads the persisted linux password-store preference before Electron is ready", () => {
     const preference = resolveEarlyLinuxPasswordStorePreference({
       env: { T3CODE_HOME: "/home/user/.t3-test" },
       homeDirectory: "/home/user",
-      joinPath,
+      path,
       readFileString: (path) => {
         assert.equal(path, "/home/user/.t3-test/userdata/desktop-settings.json");
         return JSON.stringify({ linuxPasswordStore: "kwallet6" });
@@ -25,11 +25,48 @@ describe("DesktopEarlyElectronStartup", () => {
     assert.equal(preference, "kwallet6");
   });
 
+  it.each([
+    ["~/.t3", "userdata"],
+    ["/home/user/other/../.t3/userdata", "userdata"],
+    ["~/.t3/dev/cache", "dev"],
+  ] as const)("isolates settings reads and scale writes from %s before startup", (home, subdir) => {
+    const input = {
+      env: {
+        T3CODE_HOME: home,
+        ...(subdir === "dev" ? { VITE_DEV_SERVER_URL: "http://localhost:5173" } : {}),
+      },
+      homeDirectory: "/home/user",
+      path,
+    };
+    const seen: string[] = [];
+    const readFileString = (file: string) => {
+      seen.push(file);
+      return "{}";
+    };
+    resolveEarlyLinuxPasswordStorePreference({ ...input, readFileString });
+    restoreEarlyLinuxDeviceScaleFactor({
+      ...input,
+      commandLine: {
+        hasSwitch: () => true,
+        getSwitchValue: () => "1.25",
+        appendSwitch: () => {},
+      },
+      readFileString,
+      writeFileString: (file) => {
+        seen.push(file);
+      },
+    });
+    assert.deepEqual(seen, [
+      `/home/user/.yamare/${subdir}/desktop-settings.json`,
+      `/home/user/.yamare/${subdir}/linux-device-scale-factor`,
+    ]);
+  });
+
   it("falls back to auto when the early settings document is missing or invalid", () => {
     const preference = resolveEarlyLinuxPasswordStorePreference({
       env: {},
       homeDirectory: "/home/user",
-      joinPath,
+      path,
       readFileString: () => {
         throw new Error("missing");
       },
@@ -100,7 +137,7 @@ describe("Linux device scale persistence failures", () => {
   const input = {
     env: { T3CODE_HOME: "/isolated" },
     homeDirectory: "/home/user",
-    joinPath: NodePath.posix.join,
+    path: NodePath.posix,
   };
 
   it("keeps startup available with default scaling when saved state cannot be read", () => {

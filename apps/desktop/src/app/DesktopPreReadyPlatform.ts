@@ -24,7 +24,7 @@ import {
   renderUrlHandlerDesktopEntry,
   replacedVersionedAppImagePath,
 } from "./DesktopLinuxUrlHandler.ts";
-import { resolveDesktopBaseDir } from "./DesktopStatePaths.ts";
+import { resolveDesktopHome } from "./DesktopStatePaths.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 
 export interface DesktopPreReadyCommandLineReader {
@@ -94,7 +94,7 @@ export const resolveEarlyLinuxElectronOptionsFromProcess = (
   DesktopEarlyElectronStartup.resolveEarlyLinuxElectronOptions({
     env: process.env,
     homeDirectory,
-    joinPath: NodePath.posix.join,
+    path: NodePath.posix,
     readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
   });
 
@@ -176,7 +176,7 @@ export const make = Effect.gen(function* () {
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
         env: process.env,
         homeDirectory,
-        joinPath: NodePath.posix.join,
+        path: NodePath.posix,
         commandLine: Electron.app.commandLine,
         readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
         writeFileString: (path, value) => {
@@ -246,22 +246,18 @@ export const make = Effect.gen(function* () {
           // Only the instance holding the single-instance lock records itself, after startup.
           if (!NodeFS.existsSync(handlerPath)) {
             NodeFS.mkdirSync(NodePath.posix.dirname(handlerPath), { recursive: true });
+            const { baseDir, t3Home } = resolveDesktopHome({
+              homeDirectory,
+              path: NodePath.posix,
+              t3Home: linuxDesktopEntryConfig.t3Home,
+            });
             NodeFS.writeFileSync(
               handlerPath,
               renderAppImageUrlHandler({
                 appImagePath: appImagePath.value,
                 executablePath: process.execPath,
                 pid: process.pid,
-                t3Home: Option.as(
-                  linuxDesktopEntryConfig.t3Home,
-                  NodePath.posix.resolve(
-                    resolveDesktopBaseDir({
-                      homeDirectory,
-                      joinPath: NodePath.posix.join,
-                      t3Home: linuxDesktopEntryConfig.t3Home,
-                    }),
-                  ),
-                ),
+                t3Home: Option.as(t3Home, NodePath.posix.resolve(baseDir)),
               }),
               { encoding: "utf8", mode: 0o755 },
             );

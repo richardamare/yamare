@@ -202,6 +202,21 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(readField(result.stdout, "t3Home")).toBe("/home/alice/t3-data");
   });
 
+  it.each(["~/.t3", "/home/alice/.t3/userdata", "/home/alice/tmp/../.t3/dev"])(
+    "ignores inherited T3 state %s before choosing where to stage the WSL runtime",
+    (home) => {
+      const result = runShell(
+        [
+          `export HOME=/home/alice T3CODE_HOME=${sh(home)}`,
+          'bash() { (eval "$2"); }',
+          buildWslRuntimeProbeScript(),
+        ].join("\n"),
+      );
+      expect(result.status, result.stderr).toBe(0);
+      expect(readField(result.stdout, "t3Home")).toBe("");
+    },
+  );
+
   it("reuses a warm cache without touching the archive", () => {
     const fixture = createFixture();
     expect(fixture.install().status).toBe(0);

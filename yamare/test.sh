@@ -2,7 +2,12 @@
 set -euo pipefail
 
 tests=(
+  apps/desktop/src/app/DesktopCliCommand.test.ts
+  apps/desktop/src/app/DesktopCliShim.test.ts
+  apps/desktop/src/wsl/DesktopWslEnvironment.test.ts
   apps/desktop/src/app/DesktopEnvironment.test.ts
+  apps/desktop/src/app/DesktopEarlyElectronStartup.test.ts
+  apps/server/src/os-jank.test.ts
   apps/desktop/src/app/DesktopUserData.test.ts
   apps/desktop/src/app/DesktopConnectionCatalogStore.test.ts
   apps/desktop/src/updates/

@@ -467,7 +467,15 @@ const formatNodePtyProbeFailureReason = (exitCode: number): string | null =>
 // Capture login-shell PATH because the server launches provider CLIs by name.
 const RESOLVED_PATH_LINE = `printf 'resolvedPath:%s\\n' "$PATH"`;
 // A profile can export a quoted `~`, which no shell expands.
-export const EXPAND_T3_HOME_LINE = `case "\${T3CODE_HOME:-}" in "~" | "~/"*) T3CODE_HOME="$HOME\${T3CODE_HOME#"~"}" ;; esac`;
+export const EXPAND_T3_HOME_LINE = `case "\${T3CODE_HOME:-}" in "~" | "~/"*) T3CODE_HOME="$HOME\${T3CODE_HOME#"~"}" ;; esac
+# Never stage or prune Yamare runtimes inside an inherited T3 profile.
+if [ -n "\${T3CODE_HOME:-}" ]; then
+  yamare_home=$(realpath -ms -- "$T3CODE_HOME" 2>/dev/null || printf '%s' "$T3CODE_HOME")
+  case "$yamare_home" in
+    "$HOME/.t3" | "$HOME/.t3/" | "$HOME/.t3/dev" | "$HOME/.t3/dev/"* | "$HOME/.t3/userdata" | "$HOME/.t3/userdata/"*) unset T3CODE_HOME ;;
+  esac
+  unset yamare_home
+fi`;
 // wsl.exe --exec skips the profile, so the server only sees a profile-exported T3CODE_HOME if passed on.
 const T3_HOME_LINE = `${EXPAND_T3_HOME_LINE}
 printf 't3Home:%s\\n' "\${T3CODE_HOME:-}"`;

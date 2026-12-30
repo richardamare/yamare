@@ -27,7 +27,7 @@ const LAUNCHER = [
   `runtime_dir=$(cd -P "\${T3CODE_HOME:-$HOME/.yamare}/wsl-runtime/${WSL_RUNTIME_CURRENT_LINK}" 2>/dev/null && pwd -P)`,
   'runtime="$runtime_dir/t3"',
   'if [ -z "$runtime_dir" ] || [ ! -x "$runtime" ]; then',
-  '  echo "T3 Code has not started its server in WSL yet. Open the app once to set up this command." >&2',
+  '  echo "Yamare has not started its server in WSL yet. Open the app once to set up this command." >&2',
   "  exit 127",
   "fi",
   'exec "$runtime" "$@"',
@@ -103,7 +103,7 @@ export const buildWslCliCommandScript = (action: WslCliCommandAction) =>
           "target=$(installed_at)",
           'first=$(first_t3 "$path")',
           'if [ -n "$first" ] && [ ! "$first" -ef "$target" ] && ! is_ours "$first"; then',
-          '  fail "Another t3 at $first runs first in a new terminal. Remove it, then install again."',
+          '  fail "Keeping your existing t3 command at $first."',
           "fi",
           // Prefer a folder a new terminal already searches; never replace a t3 the app did not write.
           'if [ -z "$target" ]; then',
