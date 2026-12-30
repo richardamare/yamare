@@ -19,6 +19,7 @@ const STEP_TIMEOUT_MS = 60_000;
 const { values } = NodeUtil.parseArgs({
   options: {
     executable: { type: "string" },
+    "expected-version": { type: "string" },
     "no-sandbox": { type: "boolean", default: false },
     empty: { type: "boolean", default: false },
     projects: { type: "boolean", default: false },
@@ -114,6 +115,19 @@ try {
     step = "checking the desktop identity";
     const brand = await page.evaluate("window.desktopBridge.getAppBranding().baseName");
     if (brand !== "Yamare") throw new Error("Unexpected desktop branding");
+    const expectedVersion = values["expected-version"];
+    if (expectedVersion) {
+      const actual = await page.evaluate("window.desktopBridge.getAppBranding().displayName");
+      const preview = expectedVersion.includes("-preview.");
+      const expected = preview ? "Yamare (Preview)" : "Yamare";
+      if (actual !== expected) throw new Error(`Expected ${expected}, got ${actual}`);
+      const update = await page.evaluate<{ currentVersion: string; enabled: boolean }>(
+        "window.desktopBridge.getUpdateState()",
+      );
+      if (update.currentVersion !== expectedVersion || (preview && update.enabled)) {
+        throw new Error(`Unexpected desktop version or preview feed for ${expectedVersion}`);
+      }
+    }
     if (values.empty) {
       step = "opening an empty Yamare profile";
       await page

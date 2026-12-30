@@ -1,4 +1,4 @@
-const NIGHTLY_SERVER_VERSION_PATTERN = /^[^-+]+-(?:nightly|preview)\.\d{8}\.\d+$/;
+import { prereleaseStageLabel } from "@t3tools/shared/cliRelease";
 
 export function formatAppDisplayName(input: {
   readonly baseName: string;
@@ -21,10 +21,12 @@ export function resolveHostedAppChannelLabel(channel: string | null | undefined)
 export function resolveWebAppStageLabel(input: {
   readonly hostedAppChannel: string | null | undefined;
   readonly development: boolean;
+  readonly version?: string;
 }): string {
   return (
+    resolveHostedAppChannelLabel(input.hostedAppChannel) ??
     // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel name, part of the product name
-    resolveHostedAppChannelLabel(input.hostedAppChannel) ?? (input.development ? "Dev" : "Beta")
+    (input.development ? "Dev" : (prereleaseStageLabel(input.version) ?? "Latest"))
   );
 }
 
@@ -32,11 +34,7 @@ export function resolveServerBackedAppStageLabel(input: {
   readonly primaryServerVersion: string | null | undefined;
   readonly fallbackStageLabel: string;
 }): string {
-  return input.primaryServerVersion &&
-    NIGHTLY_SERVER_VERSION_PATTERN.test(input.primaryServerVersion)
-    ? // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel name, part of the product name
-      "Nightly"
-    : input.fallbackStageLabel;
+  return prereleaseStageLabel(input.primaryServerVersion) ?? input.fallbackStageLabel;
 }
 
 export function resolveServerBackedAppDisplayName(input: {

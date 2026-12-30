@@ -6,6 +6,8 @@ tests=(
   apps/desktop/src/app/DesktopCliShim.test.ts
   apps/desktop/src/wsl/DesktopWslEnvironment.test.ts
   apps/desktop/src/app/DesktopEnvironment.test.ts
+  apps/desktop/src/app/CodexAuthCallback.test.ts
+  apps/desktop/src/app/DesktopClerk.test.ts
   apps/desktop/src/app/DesktopEarlyElectronStartup.test.ts
   apps/server/src/os-jank.test.ts
   apps/desktop/src/app/DesktopUserData.test.ts
@@ -24,6 +26,7 @@ tests=(
   apps/server/src/cloud/servicePreflight.test.ts
   apps/server/src/cloud/npmRelease.test.ts
   apps/web/src/versionSkew.test.ts
+  apps/web/src/branding.logic.test.ts
   apps/server/src/cli/update.test.ts
   packages/shared/src/desktopAppControl.test.ts
   apps/server/src/triage/
@@ -46,6 +49,7 @@ tests=(
   packages/shared/src/threadLinks.test.ts
   packages/shared/src/promptLinks.test.ts
   packages/shared/src/providerAuthReturnUrl.test.ts
+  packages/shared/src/codexAuthHandoff.test.ts
   packages/client-runtime/src/environmentAccess.test.ts
   packages/client-runtime/src/threadReference.test.ts
   apps/server/src/auth/McpOAuth.test.ts

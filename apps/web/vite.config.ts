@@ -369,7 +369,7 @@ function bundledDevStableNamesPlugin(): Plugin {
 // Stamps index.html's title with the name branding.ts resolves once the app
 // loads, so a tab opens on the right channel instead of flashing another's.
 // Desktop swaps in its injected branding from an inline script in index.html.
-function bootstrapTitlePlugin(): Plugin {
+function bootstrapTitlePlugin(version: string): Plugin {
   let development = false;
   return {
     name: "t3code:bootstrap-title",
@@ -381,6 +381,7 @@ function bootstrapTitlePlugin(): Plugin {
       const stageLabel = resolveWebAppStageLabel({
         hostedAppChannel: configuredHostedAppChannel,
         development,
+        version,
       });
       const title = formatAppDisplayName({ baseName: YAMARE.name, stageLabel });
       return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
@@ -423,7 +424,7 @@ export default defineConfig(({ command, mode }) => {
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [
-      bootstrapTitlePlugin(),
+      bootstrapTitlePlugin(configuredAppVersion),
       mode !== "test" && yamareBrand(),
       devCompressionPlugin(),
       desktopFrontendPlugin(),

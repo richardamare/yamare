@@ -10,6 +10,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import { msg } from "gt-i18n";
+import { DesktopAppStageLabelSchema } from "@t3tools/contracts/ipc";
 
 import { codexAuthDeliveryUrl, readCodexAuthHandoff } from "@t3tools/shared/codexAuthHandoff";
 import { receiveCodexAuthCallback, CodexAuthCallbackError } from "./CodexAuthCallback.ts";
@@ -103,7 +104,7 @@ export const desktopClerkFrontendApiHostname = resolveDesktopClerkFrontendApiHos
 
 const decodeLaunchInstanceMetadata = Schema.decodeUnknownOption(
   Schema.Struct({
-    stageLabel: Schema.Literals(["Dev", "Beta", "Nightly"]),
+    stageLabel: DesktopAppStageLabelSchema,
     execPath: Schema.String,
   }),
 );
@@ -229,7 +230,10 @@ export const make = Effect.gen(function* () {
           return false;
         if (channelSwitchPromptOpen) return true;
         channelSwitchPromptOpen = true;
-        const requestedApp = `${baseName} (${incoming.value.stageLabel})`;
+        const requestedApp =
+          incoming.value.stageLabel === "Beta"
+            ? baseName
+            : `${baseName} (${incoming.value.stageLabel})`;
         const runningApp = environment.displayName;
         const targetExecPath = incoming.value.execPath;
         let switching = false;

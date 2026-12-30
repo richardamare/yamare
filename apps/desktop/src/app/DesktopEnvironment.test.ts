@@ -39,6 +39,28 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect(
+    "labels the local preview separately from stable and nightly without moving its profile",
+    () =>
+      Effect.gen(function* () {
+        const preview = yield* makeEnvironment({
+          isPackaged: true,
+          appVersion: "0.1.1-preview.20261230.7",
+        });
+        assert.equal(preview.displayName, "Yamare (Preview)");
+        assert.equal(preview.branding.stageLabel, "Preview");
+        assert.equal(preview.stateDir, "/Users/alice/.yamare/userdata");
+        const nightly = yield* makeEnvironment({
+          isPackaged: true,
+          appVersion: "0.1.1-nightly.20261230.7",
+        });
+        assert.equal(nightly.displayName, "Yamare (Nightly)");
+        const stable = yield* makeEnvironment({ isPackaged: true, appVersion: "0.1.1" });
+        assert.equal(stable.displayName, "Yamare");
+        assert.equal(stable.stateDir, preview.stateDir);
+      }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

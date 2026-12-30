@@ -92,6 +92,14 @@ export function cliReleaseChannelOf(version: string): CliReleaseChannel {
   return channel === "nightly" || channel === "preview" ? channel : "stable";
 }
 
+/** Branding describes the installed build, independently of its update feed. */
+export function prereleaseStageLabel(
+  version: string | null | undefined,
+): "Nightly" | "Preview" | null {
+  const channel = cliReleaseChannelOf(version ?? "");
+  return channel === "preview" ? "Preview" : channel === "nightly" ? "Nightly" : null;
+}
+
 /** A version for a short line: "0.1.19 nightly" rather than its date and build number. */
 export function shortReleaseVersion(version: string): string {
   const channel = cliReleaseChannelOf(version);
