@@ -16,7 +16,7 @@ node yamare/sync.mjs sync
 
 An unchanged nightly is a no-op. An eligible release must be a published prerelease with a valid nightly tag, the macOS update manifest, Apple silicon DMG and ZIP, and a tag that points at the release commit. The commit must descend from the current pin. A moved tag, rollback or divergent history calls for investigation.
 
-A successful update stops at an **uncommitted merge**. Read the protected-path summary. [The sync script](../../yamare/sync.mjs) keeps the fork’s workflows, assets, agent guide, release tooling and branding and prevents removed infrastructure from returning. Review upstream changes to those files for improvements worth porting in a separate commit.
+A successful update stops at an **uncommitted merge**. Read the protected-path summary. [The sync script](../../yamare/sync.mjs) keeps the fork’s workflows, assets, agent guide, release tooling and branding and prevents removed infrastructure from returning. Review upstream changes to those files for improvements worth porting in a separate commit. Verification flags Vercel deployment files, direct Vercel dependencies and CLI scripts. Remove new hosting hooks from any affected workspace and update the lockfile before finishing the merge.
 
 If there are conflicts, inspect both sides, preserve the current Yamare behavior while integrating upstream changes, and stage resolved files explicitly. Continue with `node yamare/sync.mjs finish`. To abandon the pending import and discard its resolutions, use `git merge --abort`.
 

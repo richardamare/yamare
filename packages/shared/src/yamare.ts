@@ -6,6 +6,7 @@ export const YAMARE = {
   scheme: "yamare",
   devScheme: "yamare-dev",
   repository: "richardamare/yamare",
+  triageCommand: "~/.yamare/bin/t3 triage",
 } as const;
 
 /** A CLI or desktop process may inherit the original app's profile from a parent agent. */

@@ -24,6 +24,11 @@
       "icon": "lint"
     },
     {
+      "name": "Build Mac preview",
+      "command": "bash yamare/preview-mac.sh",
+      "icon": "play"
+    },
+    {
       "name": "Nightly status",
       "command": "node yamare/sync.mjs status",
       "icon": "debug"

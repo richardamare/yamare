@@ -172,12 +172,19 @@ NodeTest.test("guarded paths cover fork files and removed deployment files only"
     "docs/user/projects.md",
     "docs/user/privacy.md",
     "apps/docs/index.md",
+    "docs/operations/00_development.md",
+    "vercel.json",
+    ".vercel/project.json",
+    "apps/web/vercel.ts",
+    "infra/website/vercel.config.mjs",
+    "apps/website/.vercelignore",
     "scripts/notify-discord-release.test.ts",
   ]) {
     NodeAssert.ok(isGuarded(path), path);
   }
   for (const path of [
     "apps/web/src/main.tsx",
+    "apps/web/src/providers/vercel.ts",
     "package.json",
     "packages/x/README.md",
     "docs/user/tools.md",
@@ -289,6 +296,28 @@ NodeTest.test("unsafe states and substituted or diverged sources are refused", a
   commit(directory, "local only", { "local.txt": "x\n" });
   await refuses(/differs from origin/);
 });
+
+NodeTest.test(
+  "new hosting dependencies or deployment scripts fail verification before a push",
+  (t) => {
+    const { context, directory } = fixture(t);
+    const file = "apps/tasks/package.json";
+    const setManifest = (manifest) => {
+      write(directory, { [file]: JSON.stringify(manifest) });
+      run(directory, "add", file);
+    };
+    for (const manifest of [
+      { dependencies: { "@vercel/analytics": "1.0.0" } },
+      { devDependencies: { cli: "npm:vercel@latest" } },
+      { scripts: { deploy: "vp exec vercel@latest deploy" } },
+    ]) {
+      setManifest(manifest);
+      NodeAssert.throws(() => verify(context, quiet), /Vercel/);
+    }
+    setManifest({ scripts: { test: "vp test run vercel-integration.test.ts" } });
+    verify(context, quiet);
+  },
+);
 
 NodeTest.test("a shallow checkout verifies pinned metadata and removed files", (t) => {
   const { context, directory } = fixture(t);

@@ -41,6 +41,7 @@ Run `bash yamare/test.sh` for changes to projects, providers, packaging or updat
 Use focused conventional commits. Push directly to `origin/master` when authorized. Public issues and pull requests are disabled. Keep history fast-forward. If the branch advances, fetch and integrate the new work before retrying. Check the [Desktop workflow](https://github.com/richardamare/yamare/actions/workflows/ci.yml) for the pushed commit and report the exact verification state.
 
 - **Import a new nightly** with [the sync runbook](docs/operations/upstream-sync.md). Use `node yamare/sync.mjs status`, then `sync` on a clean current `master`. Review and test the staged merge. Preserve both parents. Never reset this repository to upstream, import from upstream’s development branch, push upstream or mirror its tags.
+- **Build a local Mac preview** with `bash yamare/preview-mac.sh`. It uses committed source. When asked to install the preview, quit Yamare first and add `--install`. See [development](docs/operations/00_development.md#local-mac-preview).
 - **Release Yamare** with [the release runbook](docs/operations/03_release.md). Versions belong to Yamare. Publishing requires an explicit request and protected Apple signing credentials. Keep secrets out of build output and commits.
 
 ## Further reading

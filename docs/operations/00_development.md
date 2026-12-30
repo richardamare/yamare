@@ -92,6 +92,14 @@ Install Xcode, its command line tools and Rust. For cross-architecture builds, i
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ```
 
+### Local Mac preview
+
+From a trusted checkout on Apple silicon, run `bash yamare/preview-mac.sh` to build and test the current commit. The script makes a temporary local clone, installs the frozen lockfile, gives the preview its own version and launches the disk image using an empty test profile. The DMG, ZIP, checksums and commit ID go under `release/preview/<version>/`. Local edits and untracked files stay out of the build.
+
+Quit Yamare and run `bash yamare/preview-mac.sh --install` to include installation. The script validates the app identity and ad hoc signature and installs `~/Applications/Yamare.app`. It refuses to replace a signed release, a different app or a symlink. If you have a system-wide copy in `/Applications`, use the build-only command. The first signed release requires a manual installation.
+
+An update saves the previous verified preview as `previous.zip` beside the new artifacts. For recovery, quit Yamare, back up your profile, move the new app aside and extract the old ZIP with `ditto -x -k previous.zip "$HOME/Applications"`. First check whether the prior build can read the current database schema. Restoring an app never downgrades a database automatically.
+
 ### Windows installer prerequisites
 
 Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development with C++**, Windows SDK, MSVC build tools, Spectre-mitigated libraries), then add the Rust target:

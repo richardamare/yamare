@@ -33,8 +33,7 @@ const production = {
 
 // Paths an import never changes: the fork's own files, and upstream deployment files it removed.
 const removed = [
-  /^\.vercelignore$/,
-  /^apps\/web\/vercel\.ts$/,
+  /^(?:(?:apps|packages|infra)\/[^/]+\/)?(?:\.vercelignore|\.vercel\/.*|vercel(?:\.config)?\.(?:json|[mc]?[jt]s))$/i,
   /^apps\/(marketing|docs)\//,
   /^infra\/(status|task-cache)\//,
   /^\.coderabbit\.config\.ts$/,
@@ -47,7 +46,7 @@ const owned = [
   /^(AGENTS|CLAUDE|CONTRIBUTING|README)\.md$/,
   /^(\.env\.example|t3\.json)$/,
   /^apps\/web\/public\/(apple-touch-icon\.png|favicon[^/]*\.(png|ico)|icon-[^/]*\.png|manifest\.webmanifest)$/,
-  /^docs\/operations\/(03_release|upstream-sync)\.md$/,
+  /^docs\/operations\/(00_development|03_release|upstream-sync)\.md$/,
   /^docs\/user\/(install|projects|privacy|telemetry|updating|welcome-page|faq)\.md$/,
   /^docs\/internals\/yamare\.md$/,
 ];
@@ -196,11 +195,36 @@ export function verify(context = production, log = console.log) {
   const pin = verifyVersions(directory);
   const conflicts = unmerged(directory);
   if (conflicts.length) throw new Error(`Unresolved conflicts:\n${conflicts.join("\n")}`);
-  const present = paths(directory, ["ls-files", "-z"]).filter((path) =>
-    removed.some((pattern) => pattern.test(path)),
-  );
+  const tracked = paths(directory, ["ls-files", "-z"]);
+  const present = tracked.filter((path) => removed.some((pattern) => pattern.test(path)));
   if (present.length) {
     throw new Error(`Upstream deployment files must stay removed:\n${present.join("\n")}`);
+  }
+  // A new upstream workspace can add hosting without touching the old deployment files.
+  // Limit this to direct dependencies and scripts. Transitive optional peers and code
+  // handling a user's own deployments do not configure Yamare hosting.
+  for (const file of tracked.filter((path) =>
+    /^(?:(?:apps|infra|packages)\/[^/]+\/)?package\.json$/.test(path),
+  )) {
+    const path = NodePath.join(directory, file);
+    const manifest = JSON.parse(NodeFS.readFileSync(path, "utf8"));
+    for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
+      for (const [name, version] of Object.entries(manifest[section] ?? {})) {
+        if (
+          /^(?:vercel$|@vercel\/)/.test(name) ||
+          /^npm:(?:vercel(?:@|$)|@vercel\/)/.test(version)
+        ) {
+          throw new Error(
+            `Remove the Vercel dependency ${name} in ${file} before completing the import`,
+          );
+        }
+      }
+    }
+    for (const [name, command] of Object.entries(manifest.scripts ?? {})) {
+      if (/(?:^|[\s;&|])(?:vercel(?:@[\w.-]+)?|@vercel\/cli)(?:$|[\s;&|])/.test(command)) {
+        throw new Error(`Remove the Vercel script ${name} in ${file} before completing the import`);
+      }
+    }
   }
   if (isShallow(directory)) {
     log("Shallow checkout: checked the pinned metadata, not the upstream ancestry");

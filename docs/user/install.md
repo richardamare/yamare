@@ -10,7 +10,7 @@ Release downloads use the `Yamare-X.Y.Z-arm64.dmg` pattern. To verify a download
 
 ### Preview builds
 
-[Desktop CI](https://github.com/richardamare/yamare/actions/workflows/ci.yml) builds short-lived development artifacts on macOS ARM64, Windows x64 and Linux x64. These previews have no public update feed. A preview downloaded from the web may be blocked by the operating system. For local testing, [build from source](../operations/00_development.md). Replace a preview with the first official signed Yamare build manually.
+[Desktop CI](https://github.com/richardamare/yamare/actions/workflows/ci.yml) builds short-lived development artifacts on macOS ARM64, Windows x64 and Linux x64. These previews have no public update feed. A preview downloaded from the web may be blocked by the operating system. For local testing on Apple silicon, [install the prerequisites](../operations/00_development.md#macos-dmg-prerequisites), quit Yamare and run `bash yamare/preview-mac.sh --install` from the repository. Open `~/Applications/Yamare.app`. See [local previews](../operations/00_development.md#local-mac-preview) for recovery. Replace a preview with the first official signed Yamare build manually.
 
 ### Windows and Linux
 

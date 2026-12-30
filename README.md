@@ -9,7 +9,7 @@ Run a project from one ongoing conversation. Give the coordinator shared instruc
 1. Create a new project or choose an existing folder. Select a model for your coordinator, or set it up later.
 2. Add project instructions and reference material. Use **Bots** for ongoing conversations with specialists.
 3. Open **Tasks**. Keep personal notes in **My tasks**. Under **Worker tasks**, assign a brief, follow progress and ask for an independent review.
-4. Use **Check in** for a status report. Review the evidence before marking a task **Done**. Use **Prepare handoff** to share selected records with another coordinator.
+4. Use **Track workers…** to save a group of assignments from chat. Choose **Check in** for a status report. Review the evidence before marking a task **Done**. Use **Prepare handoff** to share selected records with another coordinator.
 
 [Project walkthrough](docs/user/projects.md) · [Install](docs/user/install.md) · [Privacy](docs/user/privacy.md) · [Troubleshooting](docs/user/projects.md#troubleshooting)
 
@@ -28,6 +28,14 @@ Sign in to a provider in Settings. A provider CLI you already use may be ready. 
 
 ## Install a build
 
+For a personal Apple silicon preview, quit Yamare and run the following command in this checkout. It builds the committed revision, tests the packaged app in a disposable profile and installs **Yamare** in your Applications folder.
+
+```sh
+bash yamare/preview-mac.sh --install
+```
+
+Omit `--install` to build and test only. See [local previews](docs/operations/00_development.md#local-mac-preview) for safeguards and rollback.
+
 The [Desktop workflow](https://github.com/richardamare/yamare/actions/workflows/ci.yml) builds preview installers for macOS on Apple silicon, Windows x64 and Linux x64. These are development artifacts. A preview has no automatic update feed.
 
 When a signed build is available, download the Apple silicon DMG from [Yamare releases](https://github.com/richardamare/yamare/releases), open it and drag Yamare into Applications. Install the first signed build manually. Its updater uses this repository’s stable releases.
@@ -40,4 +48,4 @@ This standalone repository keeps its own semantic version. It imports the latest
 
 ## Attribution
 
-Yamare builds on the work of T3 Tools, Inc. and the [T3 Code contributors](https://github.com/pingdotgg/t3code/graphs/contributors). Its project sidebar, task grouping, compact composer and migration approach adapt code from [Up.computer](https://github.com/krl-gr/upcomputer) by Kirill Gurianov. See the [MIT license](LICENSE), [Up.computer notice](third-party-licenses/upcomputer.txt) and [upstream trademark policy](TRADEMARK.md).
+Yamare builds on the work of T3 Tools, Inc. and the [T3 Code contributors](https://github.com/pingdotgg/t3code/graphs/contributors). Its project sidebar, bot icons, task grouping, compact composer and migration approach adapt code from [Up.computer](https://github.com/krl-gr/upcomputer) by Kirill Gurianov. See the [MIT license](LICENSE), [Up.computer notice](third-party-licenses/upcomputer.txt) and [upstream trademark policy](TRADEMARK.md).
