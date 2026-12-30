@@ -3,7 +3,7 @@ import {
   updateTask,
   type WorkerTask,
 } from "@t3tools/client-runtime/yamare/worker-tasks";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   PROJECT_SPACE_MAX_TASKS,
@@ -26,6 +26,7 @@ import { SELECT_STYLE } from "./ModelField";
 import { useStatusLabels } from "./TaskList";
 import { useProjectActions } from "./projectSpace";
 import { useWorkspaceAction } from "./useWorkspaceAction";
+import { TaskResult } from "./TaskResult";
 import { TaskHeading } from "./TaskHeading";
 import { CheckInEditor, HandoffEditor, WorkerEditor } from "./TaskSend";
 
@@ -63,7 +64,17 @@ export function TaskEditor({
   return <PersonalEditor {...props} intent={intent} edit={edit} />;
 }
 
-function Evidence({ evidence, review }: { evidence: ProjectTaskEvidence; review?: boolean }) {
+function Evidence({
+  evidence,
+  review,
+  environmentId,
+  threadId,
+}: {
+  evidence: ProjectTaskEvidence;
+  review?: boolean;
+  environmentId: EnvironmentId;
+  threadId: ThreadId | null;
+}) {
   const gt = useGT();
   return (
     <section className="space-y-1.5 rounded-lg border p-3">
@@ -80,9 +91,7 @@ function Evidence({ evidence, review }: { evidence: ProjectTaskEvidence; review?
           .filter(Boolean)
           .join(" · ")}
       </p>
-      <p className="max-h-44 overflow-y-auto text-sm whitespace-pre-wrap select-text wrap-anywhere">
-        {evidence.text}
-      </p>
+      <TaskResult environmentId={environmentId} threadId={threadId} text={evidence.text} />
       {evidence.partial && (
         <p className="text-xs text-muted-foreground">
           <T>Excerpt only. Open the linked thread for the full result.</T>
@@ -262,8 +271,21 @@ function PersonalEditor({
           )}
         </div>
       )}
-      {initial.evidence && <Evidence evidence={initial.evidence} />}
-      {initial.review && <Evidence evidence={initial.review} review />}
+      {initial.evidence && (
+        <Evidence
+          evidence={initial.evidence}
+          environmentId={project.environmentId}
+          threadId={linked}
+        />
+      )}
+      {initial.review && (
+        <Evidence
+          evidence={initial.review}
+          environmentId={project.environmentId}
+          threadId={reviewer ?? null}
+          review
+        />
+      )}
       {(linked || reviewer) && (
         <div className="flex flex-wrap gap-1.5">
           {linked && (

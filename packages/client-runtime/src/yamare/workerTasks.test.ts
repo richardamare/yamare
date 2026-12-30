@@ -10,10 +10,33 @@ import {
   taskBrief,
   updateTask,
   workerStatus,
+  workerRequestDisplay,
   workerCheckIn,
 } from "./workerTasks.ts";
 
 describe("worker tasks", () => {
+  it("only folds the exact generated options of the corresponding message", () => {
+    const brief = taskBrief({
+      title: "Check launch",
+      description: "Keep the ticket visible.",
+      requestId: "msg-1",
+      instanceId: "local",
+      model: "reviewer",
+      isolation: "worktree",
+      reviewOf: ThreadId.make("author"),
+    });
+    const display = workerRequestDisplay(brief, "msg-1");
+    expect(display?.text).toContain("Keep the ticket visible.");
+    expect(display?.text).not.toContain("clientRequestId");
+    expect(display?.request.role).toBe("review");
+    expect(display?.request.isolation).toBe("worktree");
+    expect(workerRequestDisplay(brief, "msg-2")).toBeNull();
+    expect(workerRequestDisplay(brief + " More instructions.", "msg-1")).toBeNull();
+    expect(
+      workerRequestDisplay(brief.replace('{"title"', '{"extra":true,"title"'), "msg-1"),
+    ).toBeNull();
+    expect(workerRequestDisplay(brief.replace('{"title"', "xxx"), "msg-1")).toBeNull();
+  });
   it("requests a status review from links without sharing worker prompts or results", () => {
     const row = {
       threadId: ThreadId.make("worker-a"),

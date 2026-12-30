@@ -1,3 +1,4 @@
+import { workerRequestDisplay } from "@t3tools/client-runtime/yamare/worker-tasks";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -1403,6 +1404,7 @@ function UserTimelineRow({
               {fileCardsOnly || audioOnly ? null : (
                 <div onCopyCapture={onBodyCopyCapture}>
                   <CollapsibleUserMessageBody
+                    messageId={row.message.id}
                     text={body.text}
                     quotes={body.quotes}
                     renderContextReference={renderContextReference}
@@ -1526,6 +1528,7 @@ const COLLAPSED_USER_MESSAGE_FADE_HEIGHT_REM = 1.75;
 const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(100% - ${COLLAPSED_USER_MESSAGE_FADE_HEIGHT_REM}rem), transparent)`;
 
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
+  messageId: MessageId;
   text: string;
   quotes: ReturnType<typeof splitUserMessageFileQuotes>["quotes"];
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
@@ -1533,8 +1536,14 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   markdownCwd: string | undefined;
   collapsible?: boolean;
 }) {
+  const gt = useGT();
   const [expanded, setExpanded] = useState(false);
-  const revealForFind = () => setExpanded(true);
+  const [showRequest, setShowRequest] = useState(false);
+  const worker = workerRequestDisplay(props.text, props.messageId);
+  const revealForFind = () => {
+    setExpanded(true);
+    if (worker) setShowRequest(true);
+  };
   const revealRef = findRevealRef(revealForFind);
   const hasVisibleBody = props.text.trim().length > 0 || props.quotes.length > 0;
   const { ref: contentRef, tallEnough: canCollapse } = useTallEnoughToFold(
@@ -1569,11 +1578,30 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
             className={props.quotes.length ? "flex min-w-0 flex-col gap-2.5" : undefined}
           >
             <UserMessageBody
-              text={props.text}
+              text={worker && !showRequest ? worker.text : props.text}
               renderContextReference={props.renderContextReference}
               skills={props.skills}
               markdownCwd={props.markdownCwd}
             />
+            {worker && (
+              <button
+                type="button"
+                className="mt-2 flex max-w-full items-center gap-1.5 rounded-lg bg-background/60 px-2 py-1 text-start text-xs text-muted-foreground hover:text-foreground"
+                aria-expanded={showRequest}
+                aria-label={showRequest ? gt`Hide delegation details` : gt`Show delegation details`}
+                onClick={() => {
+                  if (!showRequest) setExpanded(true);
+                  setShowRequest(!showRequest);
+                }}
+              >
+                <span aria-hidden>{showRequest ? "▾" : "▸"}</span>
+                <span className="truncate">{worker.request.target.model}</span>
+                <span aria-hidden>·</span>
+                <span className="shrink-0">
+                  {worker.request.isolation === "worktree" ? gt`New worktree` : gt`Shared folder`}
+                </span>
+              </button>
+            )}
             {props.quotes.map(({ record, start }) => (
               <div key={start} className="min-w-0">
                 {props.renderContextReference(record)}

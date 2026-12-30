@@ -299,29 +299,61 @@ describe("ProjectSpaces", () => {
         VALUES (${thread}, ${lead}, ${id}, 'root', 'claudeAgent', 'app_owned', 'completed', ${at}, '{}', ${thread})
       `;
         const current = () => spaces.get(alpha).pipe(Effect.map((space) => space.tasks[0]!));
-        yield* save(0, { ...task(null), dispatch, description: "Private decision" });
+        yield* save(0, {
+          ...task(null),
+          dispatch,
+          status: "In Progress",
+          description: "Private decision",
+        });
         assert.isFalse((yield* current()).dispatch?.delivered);
         yield* message("brief");
         assert.isTrue((yield* current()).dispatch?.delivered);
         assert.isNull((yield* current()).threadId);
         yield* worker("brief", author);
+        const complete = (text: string) => sql`
+          UPDATE orchestration_v2_projection_subagents
+          SET status = 'completed', payload_json = ${JSON.stringify({ result: text, executedModel: "test-model" })}
+          WHERE child_thread_id = ${author}
+        `;
+        yield* sql`UPDATE orchestration_v2_projection_subagents SET status = 'running'`;
+        assert.equal((yield* current()).status, "In Progress");
+        yield* sql`UPDATE orchestration_v2_projection_subagents SET status = 'interrupted'`;
+        assert.equal((yield* current()).status, "Needs You");
+        yield* complete("x".repeat(4_300));
+        assert.equal((yield* current()).evidence?.text.length, 4_000);
+        assert.isTrue((yield* current()).evidence?.partial);
+        yield* complete("Worker result");
         const linked = yield* current();
+        assert.equal(linked.status, "To Verify");
         assert.equal(linked.threadId, author);
+        assert.deepStrictEqual(linked.evidence, {
+          text: "Worker result",
+          model: "test-model",
+          recordedAt: at,
+          partial: false,
+        });
+        assert.equal((yield* spaces.get(alpha)).revision, 1, "Reading a receipt is idempotent");
         const evidence = { text: "Checks passed", partial: false, recordedAt: at };
         yield* save(1, {
           ...linked,
           evidence,
+          status: "In Review",
           dispatch: { ...dispatch, kind: "review", messageId: MessageId.make("review") },
         });
         yield* message("review");
         yield* worker("review", reviewer);
-        assert.deepInclude(yield* current(), {
+        yield* sql`UPDATE orchestration_v2_projection_subagents SET payload_json = '{"result":"Check alternate path"}' WHERE child_thread_id = ${reviewer}`;
+        const reviewed = yield* current();
+        assert.equal(reviewed.status, "To Verify");
+        assert.equal(reviewed.review?.text, "Check alternate path");
+        assert.deepInclude(reviewed, {
           threadId: author,
           reviewThreadId: reviewer,
           description: "Private decision",
           evidence,
         });
         yield* worker("review", outside);
+        assert.isUndefined((yield* current()).review, "Ambiguous runs never attach evidence");
         assert.isUndefined(
           (yield* current()).reviewThreadId,
           "An ambiguous run cannot select a reviewer",
@@ -333,6 +365,27 @@ describe("ProjectSpaces", () => {
         );
         const error = yield* save(2, { ...linked, reviewThreadId: author }).pipe(Effect.flip);
         assert.deepInclude(error, { reason: "invalid-reviewer" });
+        yield* save(2, { ...linked, status: "Done", evidence });
+        yield* complete("Another result");
+        assert.equal((yield* current()).status, "Done");
+        assert.equal((yield* current()).evidence?.text, "Checks passed");
+        yield* save(3, {
+          ...linked,
+          status: "In Progress",
+          dispatch: { ...dispatch, kind: "followup" },
+        });
+        assert.equal((yield* current()).evidence?.text, "Another result");
+        yield* save(4, {
+          ...linked,
+          threadId: reviewer,
+          status: "In Progress",
+          dispatch: { ...dispatch, kind: "followup" },
+        });
+        assert.equal(
+          (yield* current()).status,
+          "In Progress",
+          "A different worker cannot finish the follow-up",
+        );
       }).pipe(Effect.provide(layerTest)),
   );
 

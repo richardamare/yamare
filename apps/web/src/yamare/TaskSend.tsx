@@ -74,7 +74,7 @@ function useCoordinatorSend(
         ...record.task,
         status: record.kind === "review" ? "In Review" : "In Progress",
         updatedAt: current.createdAt,
-        ...(record.kind === "review" ? { reviewThreadId: undefined } : {}),
+        ...(record.kind === "review" ? { reviewThreadId: undefined, review: undefined } : {}),
         dispatch: {
           kind: record.kind,
           coordinatorThreadId: coordinator,

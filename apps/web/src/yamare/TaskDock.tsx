@@ -371,20 +371,20 @@ function TaskOverview({
       />
     );
   };
-  return !mine && coordinator ? (
+  const tracking = space.tasks.some(
+    (task) =>
+      task.dispatch &&
+      task.dispatch.coordinatorThreadId === coordinator &&
+      (!task.dispatch.delivered ||
+        task.status === "In Progress" ||
+        task.status === "In Review" ||
+        (task.dispatch.kind === "delegate" && !task.threadId) ||
+        (task.dispatch.kind === "review" && !task.reviewThreadId)),
+  );
+  return coordinator && (!mine || tracking) ? (
     <WorkerRecords
       coordinator={scopeThreadRef(dock.ref.environmentId, coordinator)}
-      refreshOnDiscovery={
-        space.tasks.some(
-          (task) =>
-            task.dispatch &&
-            (!task.dispatch.delivered ||
-              (task.dispatch.kind === "delegate" && !task.threadId) ||
-              (task.dispatch.kind === "review" && !task.reviewThreadId)),
-        )
-          ? refresh
-          : null
-      }
+      refreshOnDiscovery={tracking ? refresh : null}
     >
       {list}
     </WorkerRecords>

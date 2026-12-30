@@ -6,6 +6,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import {
+  PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS as evidenceLimit,
   ProjectSpaceConflictError,
   ProjectSpaceContent,
   ProjectSpaceGetError,
@@ -88,6 +89,66 @@ const decodeContent = Schema.decodeUnknownEffect(ContentJson);
 const isGetError = Schema.is(ProjectSpaceGetError);
 const isSaveError = Schema.is(ProjectSpaceSaveError);
 
+interface DispatchReceipt {
+  readonly messageId: string;
+  readonly coordinator: string;
+  readonly worker: ThreadId | null;
+  readonly parent: string | null;
+  readonly status: string | null;
+  readonly result: string | null;
+  readonly omitted: number | null;
+  readonly model: string | null;
+  readonly finishedAt: string | null;
+}
+
+/** Rebuild the proposed checkpoint from the same run after a restart. Only the owner accepts work. */
+function resolveDispatch(
+  task: ProjectSpaceTask,
+  row: DispatchReceipt | undefined,
+): ProjectSpaceTask {
+  const { dispatch } = task;
+  if (!dispatch) return task;
+  const delivered = row?.coordinator === dispatch.coordinatorThreadId;
+  const resolved = { ...task, dispatch: { ...dispatch, delivered } };
+  if (!delivered || !row?.worker) return resolved;
+  const review = dispatch.kind === "review";
+  // A new coordinator can continue an older worker by its exact id. Every fresh worker must
+  // be a direct child of the coordinator to which the brief was delivered.
+  if (dispatch.kind === "followup") {
+    if (task.threadId !== row.worker && task.reviewThreadId !== row.worker) return resolved;
+  } else {
+    if (row.parent !== row.coordinator) return resolved;
+    if (review) {
+      if (
+        row.worker === task.threadId ||
+        (task.reviewThreadId && task.reviewThreadId !== row.worker)
+      )
+        return resolved;
+      resolved.reviewThreadId = row.worker;
+    } else {
+      if (task.threadId && task.threadId !== row.worker) return resolved;
+      resolved.threadId = row.worker;
+    }
+  }
+  if (task.status !== (review ? "In Review" : "In Progress")) return resolved;
+  if (row.status === "failed" || row.status === "cancelled" || row.status === "interrupted")
+    return { ...resolved, status: "Needs You" };
+  if (row.status !== "completed") return resolved;
+  const result = row.result;
+  if (!result?.trim()) return { ...resolved, status: "To Verify" };
+  const evidence = {
+    text: result.slice(0, evidenceLimit),
+    recordedAt: row.finishedAt ?? dispatch.requestedAt,
+    partial: !!row.omitted || result.length > evidenceLimit,
+    ...(row.model ? { model: row.model.slice(0, 200) } : {}),
+  };
+  return {
+    ...resolved,
+    status: "To Verify",
+    ...(row.worker === resolved.reviewThreadId ? { review: evidence } : { evidence }),
+  };
+}
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const crypto = yield* Digest.Digest;
@@ -156,13 +217,17 @@ const make = Effect.gen(function* () {
   ) {
     const ids = tasks.flatMap((task) => (task.dispatch ? [task.dispatch.messageId] : []));
     if (!ids.length) return tasks;
-    const rows = yield* sql<{
-      readonly messageId: string;
-      readonly coordinator: string;
-      readonly worker: ThreadId | null;
-    }>`
+    const rows = yield* sql<DispatchReceipt>`
       SELECT m.message_id AS "messageId", m.thread_id AS "coordinator",
-        CASE WHEN COUNT(DISTINCT s.child_thread_id) = 1 THEN MAX(child.thread_id) END AS "worker"
+        CASE WHEN COUNT(DISTINCT s.child_thread_id) = 1 THEN MAX(child.thread_id) END AS "worker",
+        MAX(json_extract(child.payload_json, '$.lineage.parentThreadId')) AS "parent",
+        CASE WHEN COUNT(s.subagent_id) = 1 THEN MAX(s.status) END AS "status",
+        MAX(COALESCE(s.completed_at, s.updated_at)) AS "finishedAt",
+        MAX(CASE WHEN json_type(s.payload_json, '$.result') = 'text'
+          THEN substr(json_extract(s.payload_json, '$.result'), 1, ${evidenceLimit + 1}) END) AS "result",
+        MAX(json_extract(s.payload_json, '$.resultOmitted')) AS "omitted",
+        MAX(substr(COALESCE(json_extract(s.payload_json, '$.executedModel'),
+          json_extract(s.payload_json, '$.model')), 1, 200)) AS "model"
       FROM orchestration_v2_projection_messages AS m
       JOIN orchestration_v2_projection_threads AS parent
         ON parent.thread_id = m.thread_id AND parent.project_id = ${projectId}
@@ -173,26 +238,13 @@ const make = Effect.gen(function* () {
         ON child.thread_id = s.child_thread_id AND child.project_id = parent.project_id
         AND child.deleted_at IS NULL
         AND json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
-        AND json_extract(child.payload_json, '$.lineage.parentThreadId') = parent.thread_id
       WHERE m.role = 'user' AND ${sql.in("m.message_id", ids)}
       GROUP BY m.message_id, m.thread_id
     `;
     const receipts = new Map(rows.map((row) => [row.messageId, row]));
-    return tasks.map((task) => {
-      if (!task.dispatch) return task;
-      const { dispatch } = task;
-      const row = receipts.get(dispatch.messageId);
-      const delivered = row?.coordinator === dispatch.coordinatorThreadId;
-      const worker = delivered ? row.worker : null;
-      const resolved = { ...task, dispatch: { ...dispatch, delivered } };
-      if (!worker) return resolved;
-      if (dispatch.kind === "review" && worker !== task.threadId) {
-        return { ...resolved, reviewThreadId: worker };
-      }
-      return dispatch.kind === "delegate" && task.threadId === null
-        ? { ...resolved, threadId: worker }
-        : resolved;
-    });
+    return tasks.map((task) =>
+      task.dispatch ? resolveDispatch(task, receipts.get(task.dispatch.messageId)) : task,
+    );
   });
 
   const get: ProjectSpaces["Service"]["get"] = Effect.fn("ProjectSpaces.get")(

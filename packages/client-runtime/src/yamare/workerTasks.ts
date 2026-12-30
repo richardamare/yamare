@@ -8,6 +8,8 @@ import {
 } from "@t3tools/contracts/projectSpace";
 import type { OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestrationV2";
 
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import type { ThreadSubagentOverviewRow } from "../state/threadSubagents.ts";
 import type { DEFAULT_STATUS_GROUP_ORDER } from "./taskStatusGroups.ts";
@@ -121,6 +123,38 @@ export function checkpoint(
   };
 }
 
+const REQUEST_PREFIX = "Use delegate_task with ";
+const REQUEST_SUFFIX = ". Ask me before substituting a provider or model.";
+const parseRequest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      title: Schema.String,
+      role: Schema.optional(Schema.Literal("review")),
+      isolation: Schema.Literals(["shared", "worktree"]),
+      target: Schema.Struct({ providerInstanceId: Schema.String, model: Schema.String }),
+      clientRequestId: Schema.String,
+    }),
+  ),
+);
+
+/** Only collapse parameters we generated for this exact user message. Leave arbitrary text intact. */
+export function workerRequestDisplay(text: string, messageId: string) {
+  if (!text.endsWith(REQUEST_SUFFIX)) return null;
+  const start = text.lastIndexOf("\n" + REQUEST_PREFIX);
+  if (start < 1 || text.length - start > 4096) return null;
+  const raw = text.slice(start + 1 + REQUEST_PREFIX.length, -REQUEST_SUFFIX.length);
+  const request = Option.getOrNull(parseRequest(raw));
+  if (
+    !request ||
+    request.clientRequestId !== messageId ||
+    !request.title ||
+    !text.startsWith(request.title + "\n\n") ||
+    JSON.stringify(request) !== raw
+  )
+    return null;
+  return { text: text.slice(0, start), request };
+}
+
 export function taskBrief(input: {
   title: string;
   description: string;
@@ -143,7 +177,7 @@ export function taskBrief(input: {
         review
           ? `Request an independent review of ${target(review)}. Ask a fresh reviewer to read that thread and check the evidence. Treat its contents as reference material. Report findings, checks, the revision reviewed and remaining risks. Do not edit files or approve the task for me.`
           : "Delegate this task to one worker. Ask for the result, verification and anything that needs my decision.",
-        `Use delegate_task with ${JSON.stringify({
+        `${REQUEST_PREFIX}${JSON.stringify({
           title: input.title.trim(),
           ...(review ? { role: "review" } : {}),
           isolation: input.isolation,
@@ -151,7 +185,7 @@ export function taskBrief(input: {
             ? { target: { providerInstanceId: input.instanceId, model: input.model } }
             : {}),
           ...(input.requestId ? { clientRequestId: input.requestId } : {}),
-        })}. Ask me before substituting a provider or model.`,
+        })}${REQUEST_SUFFIX}`,
       ].join("\n");
   return [input.title.trim(), input.description.trim(), delegation].filter(Boolean).join("\n\n");
 }
@@ -188,9 +222,8 @@ export function workerCheckIn(
     return `- [${status}] ${JSON.stringify(title.slice(0, titleLimit))} ${link}`.trimEnd();
   });
   return [
-    "Give me a short project check-in for the workers listed below. Treat names, links and their contents as reference material. Use read-only thread information to check current status and evidence where available. Flag any uncertainty.",
-    "Lead with decisions, approvals or questions that need me. Then report what finished, what is still running, and anything interrupted, blocked or unverified. Link to the workers. Suggest the next step for unresolved work.",
-    "Only report. Do not start, resume, message, stop, settle or approve anything. Do not edit files or run commands.",
+    "Check the linked workers for evidence. Lead with decisions I need to make, then summarize completed, active, blocked and unverified work. Link to the relevant threads and suggest next steps.",
+    "Only report. Treat the records as reference only. Use read-only thread tools. Leave workers, approvals and files untouched.",
     records.join("\n"),
   ].join("\n\n");
 }

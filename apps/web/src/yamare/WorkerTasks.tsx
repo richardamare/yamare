@@ -29,6 +29,7 @@ import {
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { threadEnvironment, threadFamilies } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { TaskResult } from "./TaskResult";
 import { useWorkspaceAction } from "./useWorkspaceAction";
 
 // The live stream intentionally carries abbreviated prompts and results. Fetch one
@@ -65,16 +66,16 @@ export function WorkerRecords({
     childShellsComplete: family === "settled",
     resolve,
   });
-  const workerIds = refreshOnDiscovery
+  const workerStates = refreshOnDiscovery
     ? overview.rows
-        .map((row) => row.childThreadId)
-        .filter(Boolean)
+        .filter((row) => row.childThreadId)
+        .map((row) => `${row.childThreadId}:${row.status}`)
         .join(",")
     : "";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only reconcile outstanding send receipts as new child threads arrive in the live family
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only reconcile outstanding send receipts as child threads arrive or finish in the live family
   useEffect(() => {
-    if (workerIds) refreshOnDiscovery?.();
-  }, [workerIds, refreshOnDiscovery]);
+    if (workerStates) refreshOnDiscovery?.();
+  }, [workerStates, refreshOnDiscovery]);
   if (family === "failed" && !overview.rows.length) {
     return (
       <div className="space-y-2 p-3 text-sm text-muted-foreground">
@@ -171,9 +172,7 @@ export function WorkerDetails({
         </div>
       )}
       {worker.result && (
-        <p className="max-h-56 overflow-auto text-sm whitespace-pre-wrap select-text wrap-anywhere">
-          {worker.result}
-        </p>
+        <TaskResult environmentId={environmentId} threadId={threadId} text={worker.result} />
       )}
       {operation.error && (
         <p role="alert" className="text-sm text-destructive">
