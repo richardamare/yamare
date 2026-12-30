@@ -4699,6 +4699,7 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "project.id": projectId }).pipe(
               Effect.andThen(projectSpaces.get(projectId)),
             ),
+          [WS_METHODS.getProjectTaskIndex]: (input) => projectSpaces.taskIndex(input),
           [WS_METHODS.saveProjectSpace]: (input) =>
             Effect.annotateCurrentSpan({ "project.id": input.projectId }).pipe(
               Effect.andThen(projectSpaces.save(input)),

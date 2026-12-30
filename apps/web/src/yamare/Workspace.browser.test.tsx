@@ -20,8 +20,10 @@ import {
   beginTaskSave,
   followProjectTasks,
   markTaskEdited,
+  openIndexedTask,
   selectWorkspace,
   setTaskEditor,
+  showAllTasks,
   showTaskDock,
   showWorkspaceDialog,
   startDelegation,
@@ -481,6 +483,28 @@ function openDraft() {
   if (!dock?.editor) throw new Error("Missing delegation form");
   return { dock, initial };
 }
+
+it("routes the overview to the chosen computer and ignores late loads after leaving", () => {
+  const { initial } = openDraft();
+  const target = scopeProjectRef(EnvironmentId.make("other-computer"), ref.projectId);
+  const workspace = { ...initial, tasks: [task("one", "Choose time", "Keep this private")] };
+  showAllTasks(ref, "mine");
+  const overview = useWorkspace.getState().dock;
+  if (!overview?.all) throw new Error("Missing overview");
+  followProjectTasks(target);
+  expect(useWorkspace.getState().dock).toBe(overview);
+  expect(openIndexedTask(overview, target, workspace, "missing")).toBe(false);
+  expect(openIndexedTask(overview, target, workspace, "one")).toBe(true);
+  const editing = useWorkspace.getState().dock;
+  if (!editing?.editor) throw new Error("Missing owner record");
+  expect(editing.ref).toEqual(target);
+  expect(editing.editor.intent).toEqual({ kind: "mine", task: workspace.tasks[0] });
+  expect(JSON.stringify(localStorage)).not.toContain("Keep this private");
+  setTaskEditor(editing, null, workspace);
+  expect(useWorkspace.getState().dock).toEqual({ ref: target, tab: "mine", all: true });
+  expect(openIndexedTask(overview, target, workspace, "one")).toBe(false);
+  showTaskDock(null);
+});
 
 it("keeps a task draft scoped to its project until discard is confirmed", async () => {
   await using _screen = await render(<ConfirmDialogHost />, { router: false });

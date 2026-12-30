@@ -43,6 +43,14 @@ Each assignment with a preset starts a fresh worker. A named bot continues its o
 - Tracked results move to **To Verify**. Check the output and reviewer’s evidence before changing the owner record to **Done**. A completed worker run can still leave unresolved work. A follow-up can make a previous review stale. The last review stays available while a replacement is running and survives a failed attempt. Interrupted or failed assignments need attention.
 - For workers started in chat, **Save checkpoint** creates an owner record. **Update checkpoint** refreshes a matching record. Full results stay in their threads. Saved evidence is limited to 4,000 characters for each worker and reviewer and is marked when excerpted.
 
+### See all projects
+
+With more than one project, select **All projects** in the sidebar and open **Tasks**. You can also use the grid beside the project name in the task panel. **My tasks** groups your saved tasks by status. **Worker tasks** lists worker conversations, including local workers launched in chat. Search by title or project. The overview skips archived projects and computers hidden in the sidebar.
+
+Open an owner task to see its notes and evidence. **Back to tasks** restores the overview and its filter. Opening a worker takes you to the original conversation. Use **+** and choose the destination project to add a task. Select one project from the menu at the top to delegate a batch, check in or prepare a handoff. These actions always stay within that project.
+
+The desktop remembers the last open tab and whether you used the overview. Searches and unfinished drafts stay in memory. An overview can show up to 500 local worker conversations per project, with active work first. A disconnected server or older version can leave gaps. Refresh after reconnecting.
+
 ### Delegate several saved tasks
 
 In **My tasks** choose **Delegate…**. This option appears when the coordinator has at least one unassigned task in **To Do** or **Idea**. Filter the list first to narrow your choices. Select independent tasks, then review each title and write a brief. With an empty brief, the title is the entire assignment. You can choose **Include task notes** separately for each worker and remove any sensitive text. Edits here leave the original title and notes unchanged.

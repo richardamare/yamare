@@ -82,29 +82,81 @@ export function TaskList({
   renderActions?: (matching: readonly ListedTask[]) => ReactNode;
   add?: { label: string; run: () => void } | null;
 }) {
+  return (
+    <GroupedTaskList
+      view={view}
+      tasks={tasks}
+      renderIcon={() => icon ?? <ProjectMark name={projectName} large />}
+      subtitleFor={(task) =>
+        isWorker(task)
+          ? modelLabel?.(task) || task.model || task.provider
+          : task.description.split("\n")[0]
+      }
+      searchFor={(task) =>
+        isWorker(task)
+          ? [task.description, task.model, task.provider, task.result]
+          : [task.description, task.evidence?.text, task.review?.text]
+      }
+      onSelect={(task) => {
+        if (!isWorker(task)) onEdit(task);
+      }}
+      details={(task) => (isWorker(task) ? renderDetails(task) : null)}
+      expandable={isWorker}
+      childCount={(task) => (isWorker(task) ? task.row.childCount : 0)}
+      renderActions={renderActions}
+      add={add}
+    />
+  );
+}
+
+interface TaskRow {
+  id: string;
+  title: string;
+  status: ListedTask["status"];
+}
+
+export function GroupedTaskList<Item extends TaskRow>({
+  view,
+  tasks,
+  renderIcon,
+  subtitleFor,
+  searchFor,
+  onSelect,
+  expandable,
+  childCount,
+  afterFilter,
+  details,
+  renderActions,
+  add,
+}: {
+  view: TaskListView;
+  tasks: readonly Item[];
+  renderIcon: (task: Item) => ReactNode;
+  subtitleFor: (task: Item) => string | null | undefined;
+  searchFor?: (task: Item) => readonly (string | undefined | null)[];
+  onSelect: (task: Item) => void;
+  expandable?: (task: Item) => boolean;
+  childCount?: (task: Item) => number;
+  afterFilter?: ReactNode;
+  details?: (task: Item) => ReactNode;
+  renderActions?: ((matching: readonly Item[]) => ReactNode) | undefined;
+  add?: { label: string; run: () => void } | null | undefined;
+}) {
   const gt = useGT();
   const { filtering, text, status, open, filteredOpen, expanded } = useStore(view.filters);
   const change = view.filters.setState;
   const labels = useStatusLabels();
-  const subtitleFor = (task: ListedTask) =>
-    isWorker(task)
-      ? modelLabel?.(task) || task.model || task.provider
-      : task.description.split("\n")[0];
   const query = text.trim().toLocaleLowerCase();
   const filtered = query.length > 0 || !!status;
   const matching = filtered
     ? tasks.filter((task) => {
         if (status && task.status !== status) return false;
         if (!query) return true;
-        const evidence = isWorker(task)
-          ? [task.model, task.provider, task.result]
-          : [task.evidence?.text, task.review?.text];
         return [
           task.title,
-          task.description,
           labels[task.status],
           subtitleFor(task),
-          ...evidence,
+          ...(searchFor?.(task) ?? []),
         ].some((value) => value?.toLocaleLowerCase().includes(query));
       })
     : tasks;
@@ -188,7 +240,8 @@ export function TaskList({
           </button>
           {group.open &&
             group.tasks.map((task) => {
-              const worker = isWorker(task);
+              const worker = expandable?.(task) ?? false;
+              const children = childCount?.(task) ?? 0;
               const viewing = worker && expanded === task.id;
               const subtitle = subtitleFor(task);
               return (
@@ -198,10 +251,10 @@ export function TaskList({
                     aria-expanded={worker ? viewing : undefined}
                     className="flex w-full items-center gap-2.5 rounded-xl px-2 py-2.5 text-start hover:bg-muted/70"
                     onClick={() =>
-                      worker ? change({ expanded: viewing ? null : task.id }) : onEdit(task)
+                      worker ? change({ expanded: viewing ? null : task.id }) : onSelect(task)
                     }
                   >
-                    {icon ?? <ProjectMark name={projectName} large />}
+                    {renderIcon(task)}
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 text-sm leading-5 text-foreground wrap-anywhere">
                         {task.title}
@@ -220,13 +273,13 @@ export function TaskList({
                     {task.status === "Needs You" && (
                       <span aria-hidden className="size-2 rounded-full bg-warning" />
                     )}
-                    {worker && task.row.childCount > 0 && (
+                    {children > 0 && (
                       <span className="rounded-lg border px-2 py-0.5 text-xs text-muted-foreground">
-                        {task.row.childCount}
+                        {children}
                       </span>
                     )}
                   </button>
-                  {viewing && renderDetails(task)}
+                  {viewing && details?.(task)}
                 </div>
               );
             })}
@@ -246,6 +299,7 @@ export function TaskList({
         >
           <ListFilterIcon className="size-5" />
         </Button>
+        {afterFilter}
         {add && (
           <Button
             type="button"

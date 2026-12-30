@@ -97,6 +97,12 @@ export function useProjectSpace(ref: ScopedProjectRef | null) {
   );
 }
 
+export function useReadProjectSpace() {
+  const inspect = useAtomCommand(inspectSpace, { reportFailure: false });
+  return async ({ environmentId, projectId }: ScopedProjectRef) =>
+    valueOf(await inspect({ environmentId, input: { projectId } }));
+}
+
 export function useProjectModels(
   environmentId: EnvironmentId,
   projectId: ScopedProjectRef["projectId"] | null,

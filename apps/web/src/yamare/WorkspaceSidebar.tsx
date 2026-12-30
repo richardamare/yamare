@@ -11,7 +11,7 @@ import { useState } from "react";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { MenuItem } from "~/components/ui/menu";
 import { SidebarMenuButton, useSidebar } from "~/components/ui/sidebar";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
 import { AllProjectsIcon } from "./AllProjectsIcon";
@@ -23,7 +23,13 @@ import { SidebarSectionHeader, SidebarSectionHeaderAction } from "./SidebarSecti
 import { projectRefFor, type WorkspaceShelf } from "./workspaceShelf";
 import { useProjectActions } from "./projectSpace";
 import { SIDEBAR_ACTION_BUTTON } from "./sidebarMetrics";
-import { selectWorkspace, showTaskDock, showWorkspaceDialog, useWorkspace } from "./workspace";
+import {
+  selectWorkspace,
+  showAllTasks,
+  showTaskDock,
+  showWorkspaceDialog,
+  useWorkspace,
+} from "./workspace";
 
 type Group = SidebarProjectSnapshot;
 
@@ -62,9 +68,13 @@ export function WorkspaceSidebar({
   const [showAll, setShowAll] = useState(false);
   const dock = useWorkspace((state) => state.dock);
   const { current, active, activeRef, space } = shelf;
-  const attention =
-    space?.tasks.filter(({ status }) => status === "Needs You" || status === "To Verify").length ??
-    0;
+  const multiple = groups.length > 1 || (groups[0]?.memberProjects.length ?? 0) > 1;
+  const overview = selected.length === 0 && multiple;
+  const anchor = activeRef ?? (groups[0] && projectRefFor(groups[0], current));
+  const attention = overview
+    ? 0
+    : (space?.tasks.filter(({ status }) => status === "Needs You" || status === "To Verify")
+        .length ?? 0);
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
@@ -103,35 +113,23 @@ export function WorkspaceSidebar({
       className="mb-1 flex min-w-0 flex-col gap-0.5"
       aria-label={gt`Project workspace`}
     >
-      {!dock && !activeRef && groups.length > 0 ? (
-        <Menu>
-          <MenuTrigger render={<SidebarMenuButton />}>{tasksLabel}</MenuTrigger>
-          <MenuPopup align="start">
-            {groups.map((group) => (
-              <MenuItem key={group.projectKey} onClick={() => tasks(projectRefFor(group, current))}>
-                <ProjectFavicon
-                  defer
-                  project={group}
-                  fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-                  className="pointer-events-none size-4 shrink-0"
-                />
-                {group.displayName}
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
-      ) : (
-        <SidebarMenuButton
-          isActive={dock !== null}
-          aria-expanded={dock !== null}
-          aria-description={
-            attention ? gt`Needs You and To Verify: ${{ count: attention }}` : undefined
-          }
-          onClick={() => (dock ? showTaskDock(null) : activeRef ? tasks(activeRef) : add())}
-        >
-          {tasksLabel}
-        </SidebarMenuButton>
-      )}
+      <SidebarMenuButton
+        isActive={dock !== null}
+        aria-expanded={dock !== null}
+        aria-description={
+          attention ? gt`Needs You and To Verify: ${{ count: attention }}` : undefined
+        }
+        onClick={() => {
+          if (dock) return showTaskDock(null);
+          if (overview && anchor) {
+            closeMobile();
+            showAllTasks(anchor, "mine");
+          } else if (activeRef) tasks(activeRef);
+          else add();
+        }}
+      >
+        {tasksLabel}
+      </SidebarMenuButton>
       <div className="mt-1.5">
         <SidebarSectionHeader
           title={gt`Projects`}
@@ -148,7 +146,13 @@ export function WorkspaceSidebar({
       </div>
       {expanded && (
         <>
-          <SidebarMenuButton isActive={selected.length === 0} onClick={() => onScope([])}>
+          <SidebarMenuButton
+            isActive={selected.length === 0}
+            onClick={() => {
+              if (dock && multiple) showAllTasks(dock.ref, dock.tab, () => onScope([]));
+              else onScope([]);
+            }}
+          >
             <AllProjectsIcon className="size-4" />
             <T>All projects</T>
           </SidebarMenuButton>

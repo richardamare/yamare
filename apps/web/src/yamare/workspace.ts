@@ -18,6 +18,8 @@ export type TaskTab = "mine" | "workers";
 export type TaskDockState = {
   ref: ScopedProjectRef;
   tab: TaskTab;
+  /** While editing a row, ref identifies the exact project, including its environment. */
+  all?: boolean;
   editor?: { id: number; intent: TaskIntent; initial: ProjectSpace };
 };
 
@@ -40,7 +42,7 @@ export function showWorkspaceDialog(dialog: WorkspaceDialog | null) {
   useWorkspace.setState({ dialog });
 }
 
-const dockPreference = Schema.Literals(["workers", "mine", "closed"]);
+const dockPreference = Schema.Literals(["workers", "mine", "all-mine", "all-workers", "closed"]);
 const preferenceKey = "yamare:task-dock:v1";
 
 export function restoreTaskDock(ref: ScopedProjectRef) {
@@ -50,13 +52,21 @@ export function restoreTaskDock(ref: ScopedProjectRef) {
     tab !== "closed" &&
     window.matchMedia("(min-width: 64rem)").matches
   ) {
-    useWorkspace.setState({ dock: { ref, tab } });
+    const all = tab === "all-mine" || tab === "all-workers";
+    useWorkspace.setState({
+      dock: {
+        ref,
+        tab: tab === "all-mine" || tab === "mine" ? "mine" : "workers",
+        ...(all ? { all: true } : {}),
+      },
+    });
   }
 }
 
 function applyDock(dock: TaskDockState | null) {
   useWorkspace.setState({ dock, discardQuestion: null, saving: false });
-  writeLocalStorageValue(preferenceKey, dock?.tab ?? "closed", "workers", dockPreference);
+  const preference = !dock ? "closed" : dock.all ? (`all-${dock.tab}` as const) : dock.tab;
+  writeLocalStorageValue(preferenceKey, preference, "workers", dockPreference);
 }
 
 // A project change can come from the sidebar, history or a deep link while a
@@ -88,9 +98,46 @@ export function showTaskDock(ref: ScopedProjectRef | null, tab: TaskTab = "worke
   requestDock(ref && { ref, tab });
 }
 
+export function showAllTasks(ref: ScopedProjectRef, tab: TaskTab, after?: () => void) {
+  requestDock({ ref, tab, all: true }, after);
+}
+
+export function openIndexedTask(
+  owner: TaskDockState,
+  ref: ScopedProjectRef,
+  space: ProjectSpace,
+  taskId?: string,
+) {
+  if (
+    !owner.all ||
+    owner.editor ||
+    useWorkspace.getState().dock !== owner ||
+    ref.projectId !== space.projectId
+  )
+    return false;
+  const task = taskId === undefined ? undefined : space.tasks.find((item) => item.id === taskId);
+  if (taskId !== undefined && !task) return false;
+  if (!task && owner.tab === "workers" && !space.coordinatorThreadId) {
+    showWorkspaceDialog({ kind: "project", ref });
+    return true;
+  }
+  applyDock({
+    ref,
+    tab: task ? "mine" : owner.tab,
+    all: true,
+    editor: {
+      id: ++editorId,
+      initial: space,
+      intent: task ? { kind: "mine", task } : { kind: owner.tab },
+    },
+  });
+  return true;
+}
+
 export function followProjectTasks(ref: ScopedProjectRef) {
   const { dock } = useWorkspace.getState();
-  if (dock && scopedProjectKey(dock.ref) !== scopedProjectKey(ref)) showTaskDock(ref, dock.tab);
+  if (dock && !dock.all && scopedProjectKey(dock.ref) !== scopedProjectKey(ref))
+    showTaskDock(ref, dock.tab);
 }
 
 export function startDelegation(ref: ScopedProjectRef, initial: ProjectSpace) {
@@ -109,7 +156,7 @@ export function setTaskEditor(
 ) {
   if (useWorkspace.getState().dock !== owner || initial.projectId !== owner.ref.projectId) return;
   if (!intent) {
-    applyDock({ ref: owner.ref, tab: owner.tab });
+    applyDock({ ref: owner.ref, tab: owner.tab, ...(owner.all ? { all: true } : {}) });
     return;
   }
   const tab =
@@ -139,7 +186,7 @@ export function selectWorkspace(ref: ScopedProjectRef, select: () => void) {
     select();
     showWorkspaceDialog({ kind: "open", ref });
   };
-  if (dock && scopedProjectKey(ref) !== scopedProjectKey(dock.ref))
+  if (dock && (dock.all || scopedProjectKey(ref) !== scopedProjectKey(dock.ref)))
     requestDock({ ref, tab: dock.tab }, open);
   else open();
 }

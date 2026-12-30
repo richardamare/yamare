@@ -34,6 +34,12 @@ Delivery is tracked per provider conversation. A change to the context, a new na
 
 Startup and launch records should contain only the identifiers and state needed to resume the UI. Never seed development from an installed app by default. Keep the desktop profile, background services, command launcher, protocol handlers and update feed independent.
 
+## Cross-project task list
+
+The overview reads up to 16 visible projects per request, always on one environment. The server reuses the project receipt checks to derive owner status. It returns IDs, titles, status and timestamps. Worker rows reference local application-owned children and the most recent assignment in each conversation. A known bot target can also appear by its task link. No prompt, knowledge text, result or personal description belongs in this response.
+
+The client listens to changes in thread state only while the overview is open. Selection fetches the individual project and checks that the original view is still active. A worker link always includes its environment. A project ID or task ID alone can occur on several machines. Keep write actions scoped to one project and test old servers, duplicate names, hidden machines, late responses and stale revisions.
+
 ## Upgrade review
 
 An upstream merge can change provider delivery, Markdown parsing, preload/IPC, signing defaults or path ownership without a text conflict. Run the [nightly checklist](../operations/upstream-sync.md) and [release checks](../operations/03_release.md). Verify workflows remain restricted to this repository. Revisit adapter compatibility, translation keys, sidebar behavior, permissions and native packaging on every affected platform.

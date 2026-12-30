@@ -15,6 +15,8 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import {
   PROJECT_SPACE_KNOWLEDGE_MAX_TOTAL_CHARS,
+  ProjectTaskIndex,
+  ProjectTaskIndexInput,
   ProjectSpaceSaveInput,
   type ProjectSpaceContent,
   type ProjectSpaceInvalidThreadError,
@@ -44,6 +46,8 @@ const layerServices = Layer.mergeAll(EventSink.layer, ProjectSpaces.layer).pipe(
 const layerTest = layerServices.pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
 
 const at = "2026-03-24T00:00:00.000Z";
+const isIndexRequest = Schema.is(ProjectTaskIndexInput);
+const isIndex = Schema.is(ProjectTaskIndex);
 const alpha = ProjectId.make("alpha");
 const beta = ProjectId.make("beta");
 const quote = (text: string) => text;
@@ -117,6 +121,66 @@ const createThread = Effect.fn("createThread")(function* (
 });
 
 describe("ProjectSpaces", () => {
+  it.effect("lists only visible project task metadata and the latest local worker assignment", () =>
+    Effect.gen(function* () {
+      const spaces = yield* ProjectSpaces.ProjectSpaces;
+      const sql = yield* SqlClient.SqlClient;
+      yield* createProject(alpha);
+      yield* createProject(beta);
+      const lead = yield* createThread("lead", alpha);
+      const directChild = (id: string, projectId: ProjectId) =>
+        createThread(id, projectId, {
+          title: "Check launch",
+          lineage: { parentThreadId: lead, relationshipToParent: "subagent", rootThreadId: lead },
+        });
+      const worker = yield* directChild("first", alpha);
+      const foreign = yield* directChild("outside", beta);
+      const newest = "2026-03-25T00:00:00.000Z";
+      const privatePayload = JSON.stringify({ result: "secret result", prompt: "secret prompt" });
+      yield* sql`INSERT INTO orchestration_v2_projection_subagents
+        (subagent_id,thread_id,run_id,parent_node_id,provider,origin,status,updated_at,payload_json,child_thread_id)
+        VALUES ('original',${lead},'run','root','claudeAgent','app_owned','completed',${at},${privatePayload},${worker}),
+          ('later',${lead},'next','root','claudeAgent','app_owned','running',${newest},${privatePayload},${worker}),
+          ('outside',${lead},'run','root','claudeAgent','app_owned','completed',${at},${privatePayload},${foreign})`;
+      for (const projectId of [alpha, beta])
+        yield* spaces.save({
+          ...empty,
+          projectId,
+          expectedRevision: 0,
+          instructions: "secret rules",
+          coordinatorInstructions: "secret role",
+          knowledge: [{ id: "doc", title: "secret name", text: "secret body" }],
+          tasks: [
+            {
+              ...task(null),
+              description: "secret notes",
+              evidence: { text: "secret evidence", recordedAt: at, partial: false },
+            },
+          ],
+        });
+      const input = { projectIds: [alpha, beta] };
+      assert.isTrue(isIndexRequest(input));
+      assert.isFalse(isIndexRequest({ projectIds: [alpha, alpha] }));
+      const indexed = yield* spaces.taskIndex(input);
+      assert.isTrue(isIndex(indexed));
+      assert.equal(indexed.length, 2);
+      assert.notInclude(JSON.stringify(indexed), "secret");
+      assert.deepEqual(indexed[0]?.tasks, [
+        { id: "task-1", title: "Ship it", status: "To Do", updatedAt: at },
+      ]);
+      assert.deepEqual(indexed[0]?.workers, [
+        { threadId: worker, title: "Check launch", status: "running", updatedAt: newest },
+      ]);
+      assert.deepEqual(indexed[1]?.workers, []);
+      yield* sql`UPDATE orchestration_v2_projection_threads SET archived_at=${at} WHERE thread_id=${worker}`;
+      yield* sql`UPDATE projection_projects SET archived_at=${at} WHERE project_id=${beta}`;
+      const remaining = yield* spaces.taskIndex(input);
+      assert.equal(remaining.length, 1);
+      assert.deepEqual(remaining[0]?.workers, []);
+      yield* deleteProject(alpha);
+      assert.deepEqual(yield* spaces.taskIndex(input), []);
+    }).pipe(Effect.provide(layerTest)),
+  );
   it.effect("starts empty and keeps every saved field per project", () =>
     Effect.gen(function* () {
       const spaces = yield* ProjectSpaces.ProjectSpaces;

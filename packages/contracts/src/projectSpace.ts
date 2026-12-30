@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { OrchestrationV2TurnItemStatus } from "./orchestrationV2.ts";
 
 import {
   IsoDateTime,
@@ -219,6 +220,43 @@ export type ProjectSpace = typeof ProjectSpace.Type;
 
 export const ProjectSpaceGetInput = Schema.Struct({ projectId: ProjectId });
 export type ProjectSpaceGetInput = typeof ProjectSpaceGetInput.Type;
+
+/** An on-demand view for the task dock. Never include role text, notes, prompts or evidence. */
+export const PROJECT_TASK_INDEX_PAGE_SIZE = 16;
+export const ProjectTaskIndexInput = Schema.Struct({
+  projectIds: Schema.Array(ProjectId).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(PROJECT_TASK_INDEX_PAGE_SIZE),
+    hasUnique((id) => id, "project id"),
+  ),
+});
+export type ProjectTaskIndexInput = typeof ProjectTaskIndexInput.Type;
+
+export const ProjectTaskIndex = Schema.Array(
+  Schema.Struct({
+    projectId: ProjectId,
+    tasks: Schema.Array(
+      Schema.Struct({
+        id: ItemId,
+        title: Title,
+        status: ProjectSpaceTaskStatus,
+        updatedAt: Timestamp,
+        /** A named bot can receive work without creating a new worker thread. */
+        botThreadId: Schema.optional(ThreadId),
+      }),
+    ),
+    workers: Schema.Array(
+      Schema.Struct({
+        threadId: ThreadId,
+        title: Schema.String,
+        status: OrchestrationV2TurnItemStatus,
+        updatedAt: IsoDateTime,
+      }),
+    ),
+    moreWorkers: Schema.Boolean,
+  }),
+);
+export type ProjectTaskIndex = typeof ProjectTaskIndex.Type;
 
 /** Replaces the editable fields if `expectedRevision` is still the stored revision. */
 export const ProjectSpaceSaveInput = Schema.Struct({

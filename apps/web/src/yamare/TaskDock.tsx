@@ -13,6 +13,7 @@ import {
   BotIcon,
   CheckIcon,
   ClipboardCopyIcon,
+  LayoutGridIcon,
   ListTodoIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -28,7 +29,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { useProject } from "~/state/entities";
+import { useProject, useProjects } from "~/state/entities";
+import { AllProjectTasks } from "./AllProjectTasks";
 import { useLinkedThread } from "./useLinkedThread";
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { TaskEditor, type TaskIntent } from "./TaskEditor";
@@ -45,6 +47,7 @@ import { useProjectActions, useProjectModels, useProjectSpace } from "./projectS
 import {
   markTaskEdited,
   setTaskEditor,
+  showAllTasks,
   showTaskDock,
   showWorkspaceDialog,
   type TaskDockState,
@@ -106,13 +109,19 @@ function DispatchListener({
 export default function TaskDock({ dock }: { dock: TaskDockState }) {
   const gt = useGT();
   const project = useProject(dock.ref);
-  const query = useProjectSpace(dock.ref);
+  const multiple = useProjects().filter((item) => !item.archivedAt).length > 1;
+  const overview = !!dock.all && !dock.editor;
+  const query = useProjectSpace(overview ? null : dock.ref);
   const [large, setLarge] = useState(false);
   const [views] = useState(() => ({ mine: createTaskListView(), workers: createTaskListView() }));
   const editing = dock.editor?.intent;
   const { canEdit, go } = useProjectActions(dock.ref.environmentId);
   const { presetsEnabled } = useProjectModels(dock.ref.environmentId, dock.ref.projectId);
   const chooseTab = (tab: TaskTab) => {
+    if (dock.all) {
+      if (dock.tab !== tab || editing) showAllTasks(dock.ref, tab);
+      return;
+    }
     if (dock.tab !== tab || editing) showTaskDock(dock.ref, tab);
     query.refresh();
   };
@@ -122,7 +131,9 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   };
   const setup = () => showWorkspaceDialog({ kind: "project", ref: dock.ref });
   const mine = dock.tab === "mine";
-  const space = query.data ?? dock.editor?.initial;
+  const initial = dock.editor?.initial;
+  const space =
+    initial && (!query.data || initial.revision > query.data.revision) ? initial : query.data;
   const unavailable = !project || !query.data || !!query.error;
   const outstanding = new Set(
     space?.tasks.flatMap(({ dispatch, status, capture, threadId }) => {
@@ -151,6 +162,49 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   };
   const tabClass =
     "flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground hover:bg-muted/70 aria-pressed:bg-muted aria-pressed:text-foreground";
+  const renderHeader = (action: ReactNode) => (
+    <header className="drag-region flex min-h-(--workspace-topbar-height) shrink-0 items-center gap-1 px-2 py-1.5 wco:pe-(--workspace-native-controls-inset) max-sm:mt-(--workspace-topbar-height)">
+      <div className="flex flex-wrap items-center gap-0.5">
+        <button
+          type="button"
+          className={tabClass}
+          aria-pressed={mine}
+          onClick={() => chooseTab("mine")}
+        >
+          <UserRoundIcon className="size-4" />
+          <T>My tasks</T>
+        </button>
+        <button
+          type="button"
+          className={tabClass}
+          aria-pressed={!mine}
+          onClick={() => chooseTab("workers")}
+        >
+          <BotIcon className="size-4" />
+          <T>Worker tasks</T>
+        </button>
+        {action ??
+          (canEdit && space && !editing && (
+            <IconAction label={mine ? gt`New task` : gt`New worker task`} onClick={newTask}>
+              <PlusIcon />
+            </IconAction>
+          ))}
+      </div>
+      <div className="ms-auto flex">
+        <div className="hidden lg:block">
+          <IconAction
+            label={large ? gt`Narrow tasks` : gt`Expand tasks`}
+            onClick={() => setLarge(!large)}
+          >
+            {large ? <Minimize2Icon /> : <Maximize2Icon />}
+          </IconAction>
+        </div>
+        <IconAction label={gt`Close tasks`} onClick={close}>
+          <PanelRightIcon />
+        </IconAction>
+      </div>
+    </header>
+  );
   return (
     <aside
       aria-label={gt`Project tasks`}
@@ -162,47 +216,10 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
         close();
       }}
     >
-      <header className="drag-region flex min-h-(--workspace-topbar-height) shrink-0 items-center gap-1 px-2 py-1.5 wco:pe-(--workspace-native-controls-inset) max-sm:mt-(--workspace-topbar-height)">
-        <div className="flex flex-wrap items-center gap-0.5">
-          <button
-            type="button"
-            className={tabClass}
-            aria-pressed={mine}
-            onClick={() => chooseTab("mine")}
-          >
-            <UserRoundIcon className="size-4" />
-            <T>My tasks</T>
-          </button>
-          <button
-            type="button"
-            className={tabClass}
-            aria-pressed={!mine}
-            onClick={() => chooseTab("workers")}
-          >
-            <BotIcon className="size-4" />
-            <T>Worker tasks</T>
-          </button>
-          {canEdit && space && !editing && (
-            <IconAction label={mine ? gt`New task` : gt`New worker task`} onClick={newTask}>
-              <PlusIcon />
-            </IconAction>
-          )}
-        </div>
-        <div className="ms-auto flex">
-          <div className="hidden lg:block">
-            <IconAction
-              label={large ? gt`Narrow tasks` : gt`Expand tasks`}
-              onClick={() => setLarge(!large)}
-            >
-              {large ? <Minimize2Icon /> : <Maximize2Icon />}
-            </IconAction>
-          </div>
-          <IconAction label={gt`Close tasks`} onClick={close}>
-            <PanelRightIcon />
-          </IconAction>
-        </div>
-      </header>
-      {space && (editing || !unavailable) ? (
+      {!overview && renderHeader(null)}
+      {overview ? (
+        <AllProjectTasks dock={dock} view={views[dock.tab]} renderHeader={renderHeader} />
+      ) : space && (editing || !unavailable) ? (
         <div className="flex min-h-0 flex-1 flex-col">
           {[...outstanding].map((threadId) => (
             <DispatchListener
@@ -213,6 +230,14 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
             />
           ))}
           <div className="flex items-center gap-1 px-4 py-1.5">
+            {multiple && !editing && (
+              <IconAction
+                label={gt`Show tasks from all projects`}
+                onClick={() => showAllTasks(dock.ref, dock.tab)}
+              >
+                <LayoutGridIcon />
+              </IconAction>
+            )}
             {project && (
               <button
                 type="button"

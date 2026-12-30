@@ -45,7 +45,9 @@ export function useWorkspaceShelf(
         ) ?? (groups.length === 1 ? groups[0] : undefined));
   const activeRef = active ? projectRefFor(active, current) : null;
   const { data: space, error, refresh } = useProjectSpace(activeRef);
-  const dockRef = useWorkspace((state) => state.dock?.ref);
+  const dockRef = useWorkspace((state) =>
+    state.dock?.all && !state.dock.editor ? undefined : state.dock?.ref,
+  );
   const changes =
     activeRef && space && (!dockRef || scopedProjectKey(dockRef) !== scopedProjectKey(activeRef))
       ? receiptTransitionKey(activeRef, space.tasks, threads)

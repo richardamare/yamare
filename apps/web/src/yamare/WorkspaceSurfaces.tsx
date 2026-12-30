@@ -11,7 +11,7 @@ export function WorkspaceSurfaces() {
     <>
       {dock && (
         <Suspense>
-          <TaskDock key={scopedProjectKey(dock.ref)} dock={dock} />
+          <TaskDock key={dock.all ? "overview" : scopedProjectKey(dock.ref)} dock={dock} />
         </Suspense>
       )}
       {dialog && (

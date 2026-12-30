@@ -547,6 +547,8 @@ import {
   ProjectSpaceGetInput,
   ProjectSpaceSaveError,
   ProjectSpaceSaveInput,
+  ProjectTaskIndex,
+  ProjectTaskIndexInput,
 } from "./projectSpace.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
@@ -563,6 +565,7 @@ export const WS_METHODS = {
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
   getProjectSpace: "projectSpace.get",
+  getProjectTaskIndex: "projectSpace.taskIndex",
   saveProjectSpace: "projectSpace.save",
   threadsMoveWorkspace: "threads.moveWorkspace",
 
@@ -1911,6 +1914,12 @@ const WsGetProjectSpaceRpc = Rpc.make(WS_METHODS.getProjectSpace, {
   error: Schema.Union([ProjectSpaceGetError, EnvironmentAuthorizationError]),
 });
 
+const WsGetProjectTaskIndexRpc = Rpc.make(WS_METHODS.getProjectTaskIndex, {
+  payload: ProjectTaskIndexInput,
+  success: ProjectTaskIndex,
+  error: Schema.Union([ProjectSpaceGetError, EnvironmentAuthorizationError]),
+});
+
 const WsSaveProjectSpaceRpc = Rpc.make(WS_METHODS.saveProjectSpace, {
   payload: ProjectSpaceSaveInput,
   success: ProjectSpace,
@@ -3012,6 +3021,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,
   WsGetProjectSpaceRpc,
+  WsGetProjectTaskIndexRpc,
   WsSaveProjectSpaceRpc,
   WsThreadsMoveWorkspaceRpc,
   WsProjectsWriteFileRpc,

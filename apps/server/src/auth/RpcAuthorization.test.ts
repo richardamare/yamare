@@ -58,6 +58,9 @@ describe("RPC authorization scopes", () => {
 
   it("lets readers see a project space but only operators change what steers its agents", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.getProjectSpace)).toBe(AuthOrchestrationReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.getProjectTaskIndex)).toBe(
+      AuthOrchestrationReadScope,
+    );
     expect(requiredScopeForRpcMethod(WS_METHODS.saveProjectSpace)).toBe(
       AuthOrchestrationOperateScope,
     );

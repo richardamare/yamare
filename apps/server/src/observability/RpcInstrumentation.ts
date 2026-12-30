@@ -225,6 +225,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectsCreateNew]: "orchestration",
   [WS_METHODS.projectsCreateFromThread]: "orchestration",
   [WS_METHODS.getProjectSpace]: "orchestration",
+  [WS_METHODS.getProjectTaskIndex]: "orchestration",
   [WS_METHODS.saveProjectSpace]: "orchestration",
   [WS_METHODS.threadsMoveWorkspace]: "orchestration",
   [WS_METHODS.shellOpenInEditor]: "workspace",

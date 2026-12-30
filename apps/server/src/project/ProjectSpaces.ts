@@ -18,6 +18,8 @@ import {
   type ProjectSpace,
   type ProjectSpaceSaveInput,
   type ProjectSpaceTask,
+  type ProjectTaskIndex,
+  type ProjectTaskIndexInput,
 } from "@t3tools/contracts/projectSpace";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -30,6 +32,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { delegationSuffix } from "./projectDelegation.ts";
+import { makeProjectTaskIndex } from "./projectTaskIndex.ts";
 import { PROJECT_CONTEXT_REMOVED, renderProjectContext } from "./projectSpaceContext.ts";
 
 export interface ProjectTurnContext {
@@ -56,6 +59,9 @@ export class ProjectSpaces extends Context.Service<
   {
     /** Leaves out threads that were deleted or moved to another project since the last save. */
     readonly get: (projectId: ProjectId) => Effect.Effect<ProjectSpace, ProjectSpaceGetError>;
+    readonly taskIndex: (
+      input: ProjectTaskIndexInput,
+    ) => Effect.Effect<ProjectTaskIndex, ProjectSpaceGetError>;
     readonly save: (
       input: ProjectSpaceSaveInput,
     ) => Effect.Effect<ProjectSpace, ProjectSpaceSaveError>;
@@ -764,7 +770,14 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return ProjectSpaces.of({ get, save, turnContext, undelivered, recordDelivery });
+  return ProjectSpaces.of({
+    get,
+    taskIndex: makeProjectTaskIndex(sql, get),
+    save,
+    turnContext,
+    undelivered,
+    recordDelivery,
+  });
 });
 
 export const layer = Layer.effect(ProjectSpaces, make);
