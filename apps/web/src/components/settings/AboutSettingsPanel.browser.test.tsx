@@ -1,5 +1,6 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render, stubGlobal } from "../../../test/render";
@@ -28,7 +29,22 @@ it("offers a route back from Nightly and hides unpublished tracks on stable Yama
   let publish: (state: DesktopUpdateState) => void = () => {
     throw new Error("Missing update listener");
   };
+  const writePath = vi.fn(async (): Promise<never> => {
+    throw new Error("A foreign t3 must stay in place");
+  });
   using _bridge = stubGlobal("desktopBridge", {
+    cliCommand: {
+      getState: async () => ({
+        installedPath: null,
+        supported: true,
+        onPath: false,
+        shadowedBy: "/opt/tools/bin/t3",
+        launcherPath: "/Users/Example Account/.yamare/bin/t3",
+      }),
+      install: writePath,
+      uninstall: writePath,
+      addToPath: writePath,
+    },
     getAppBranding: () => null,
     getLocalEnvironmentBootstraps: () => [],
     getLocalEnvironmentEnabled: () => false,
@@ -46,6 +62,18 @@ it("offers a route back from Nightly and hides unpublished tracks on stable Yama
   await expect
     .element(screen.getByRole("combobox", { name: "Update track" }))
     .toHaveTextContent("Nightly");
+  await expect
+    .element(screen.getByText(/existing t3 command at \/opt\/tools\/bin\/t3/))
+    .toBeVisible();
+  expect(screen.container.textContent).not.toContain("Mobile app");
+  expect(screen.container.textContent).not.toContain("Remove it");
+  await expect
+    .element(screen.getByRole("button", { name: /^(Install|Remove|Add to PATH)$/ }))
+    .not.toBeInTheDocument();
+  using clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await userEvent.click(screen.getByRole("button", { name: "Copy command" }));
+  expect(clipboard).toHaveBeenCalledWith("'/Users/Example Account/.yamare/bin/t3'");
+  expect(writePath).not.toHaveBeenCalled();
   expect.soft(screen.container.textContent).toContain(upToDateNightly.currentVersion);
   expect.soft(screen.container.textContent).not.toContain("still runs Stable");
   await act(() => publish({ ...upToDateNightly, channel: "latest", currentVersion: "0.1.0" }));

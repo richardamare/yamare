@@ -2209,11 +2209,11 @@ function ImportRowMeta({
   );
 }
 
-/** The desktop app links `t3` on a fresh install; this puts its folder on PATH when it is not. */
+/** Only offer PATH setup for a launcher the user installed explicitly. */
 function CliPathSetup() {
   const { state, busy, run } = useDesktopCliCommand();
   const setup = state?.pathSetup;
-  if (!setup) return null;
+  if (!setup || state?.shadowedBy) return null;
   return (
     <div className="flex min-h-10 items-center gap-3">
       <RowIcon>

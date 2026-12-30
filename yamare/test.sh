@@ -12,6 +12,11 @@ tests=(
   apps/desktop/src/app/DesktopConnectionCatalogStore.test.ts
   apps/desktop/src/updates/
   apps/server/src/telemetry/AnalyticsService.test.ts
+  apps/server/src/binCli.test.ts
+  apps/server/src/serverSettings.test.ts
+  packages/shared/src/git.test.ts
+  apps/server/src/mcp/McpHttpServer.test.ts
+  apps/web/src/components/settings/settingsSearch.test.ts
   apps/server/src/cloud/bootService.test.ts
   apps/server/src/cloud/servicePreflight.test.ts
   apps/server/src/cloud/npmRelease.test.ts

@@ -112,6 +112,22 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect("keeps agent reports disabled in Yamare even when a client saves a legacy opt-in", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      assert.equal((yield* service.getSettings).agentFeedback.mode, "off");
+      for (const mode of ["on-request", "auto"] as const) {
+        const updated = yield* service.updateSettings({ agentFeedback: { mode } });
+        assert.equal(updated.agentFeedback.mode, "off");
+        assert.equal((yield* service.getSettings).agentFeedback.mode, "off");
+        const snapshot = yield* service.withSettingsSnapshot((value) => Effect.succeed(value));
+        assert.equal(snapshot.agentFeedback.mode, "off");
+        const disk = yield* ServerSettingsModule.readServerSettingsFromDisk;
+        assert.equal(disk.agentFeedback.mode, "off");
+      }
+    }).pipe(Effect.provide(Layer.mergeAll(layerServerSettings(), ManagedPolicy.layerTest()))),
+  );
+
   it.effect("persists and revokes one Codex tool approval without losing another", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

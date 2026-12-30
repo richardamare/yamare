@@ -12,13 +12,9 @@ import * as Result from "effect/Result";
 
 import { foldLatinDiacritics, foldSearchText } from "./path.ts";
 
-export const WORKTREE_BRANCH_PREFIX = "t3";
-const TEMP_WORKTREE_HEX_TOKEN = "[0-9a-f]{8}";
-const TEMP_WORKTREE_UUID_V4_TOKEN =
-  "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
-const TEMP_WORKTREE_BRANCH_PATTERN = new RegExp(
-  `^(?:${WORKTREE_BRANCH_PREFIX}[-/]${TEMP_WORKTREE_HEX_TOKEN}|t3code(?:[-/]${TEMP_WORKTREE_HEX_TOKEN}|\\/${TEMP_WORKTREE_UUID_V4_TOKEN}))$`,
-);
+export const WORKTREE_BRANCH_PREFIX = "yamare";
+// Existing T3 worktrees may share this Git repository. Never infer ownership of their refs.
+const TEMP_WORKTREE_BRANCH_PATTERN = new RegExp(`^${WORKTREE_BRANCH_PREFIX}[-/][0-9a-f]{8}$`);
 
 // Fork pull request checkouts are found again by this name, so changing the mapping orphans existing ones.
 export function sanitizeBranchFragment(raw: string): string {
@@ -143,7 +139,7 @@ export function buildTemporaryWorktreeBranchName(
   return `${WORKTREE_BRANCH_PREFIX}/${token}`;
 }
 
-/** Flatten temporary t3/<hex> refs because an existing t3 branch blocks nested refs. */
+/** Flatten temporary refs if a branch with the same prefix blocks nested refs. */
 export function flattenTemporaryWorktreeBranchName(refName: string): string {
   const normalized = refName.trim().toLowerCase();
   const tokenStart = normalized.search(/[-/]/) + 1;

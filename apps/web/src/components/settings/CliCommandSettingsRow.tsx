@@ -9,6 +9,8 @@ import {
 } from "~/state/desktopCliCommand";
 import { useEnvironmentQuery } from "~/state/query";
 import { Button } from "../ui/button";
+import { launcherCommand } from "~/lib/bootError";
+import { CommandBlock } from "../CommandBlock";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
@@ -61,11 +63,25 @@ export function CliCommandSettingsRow() {
 
   if (!state?.supported) return null;
   const installed = state.installedPath !== null;
-  const description = state.shadowedBy
-    ? resolve(
-        msg`Another t3 at ${{ path: state.shadowedBy }} runs first in a new terminal. Remove it to use T3 Code's.`,
-      )
-    : state.wslDistro !== undefined
+  if (state.shadowedBy) {
+    return (
+      <SettingsRow
+        {...searchableSetting("cli-command")}
+        description={resolve(
+          msg`Your existing t3 command at ${{ path: state.shadowedBy }} stays in place.`,
+        )}
+      >
+        {state.launcherPath && !state.wslDistro ? (
+          <CommandBlock
+            command={launcherCommand(state.launcherPath)}
+            className="mt-2 mb-1 w-full"
+          />
+        ) : null}
+      </SettingsRow>
+    );
+  }
+  const description =
+    state.wslDistro !== undefined
       ? !installed
         ? resolve(
             msg`Run T3 Code's CLI as \`t3\` from any terminal in WSL (${{ distro: state.wslDistro }}).`,
@@ -109,7 +125,7 @@ export function CliCommandSettingsRow() {
           <Button
             size="sm"
             variant="outline"
-            disabled={busy || (!installed && Boolean(state.shadowedBy))}
+            disabled={busy}
             onClick={() => run(installed ? "uninstall" : "install")}
           >
             {installed

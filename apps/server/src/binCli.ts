@@ -242,8 +242,8 @@ function makeSubcommandEntries(
     },
     {
       name: "feedback",
-      description:
-        "Send feedback about T3 Code to the T3 team. Set Agent feedback to Automatic in Settings > Maintenance to send from the CLI. To review a report first, ask your agent in a thread.",
+      unlisted: true,
+      description: "Agent feedback is disabled in Yamare.",
       load: () => import("./cli/feedback.ts").then((m) => m.feedbackCommand),
     },
     {
@@ -329,8 +329,7 @@ function makeSubcommandEntries(
     },
     {
       name: "triage",
-      description:
-        "Investigate a T3 Code problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
+      description: "Diagnose a Yamare problem locally with Claude Code, Codex, or Antigravity.",
       load: () => import("./cli/triage.ts").then((m) => m.triageCommand),
     },
     cloudEnabled

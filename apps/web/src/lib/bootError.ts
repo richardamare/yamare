@@ -11,7 +11,7 @@ const UPDATE_DOWNLOAD_FAILED = "The update download failed. Try Download update 
 const UPDATE_INSTALL_FAILED = "The update install failed. Try Restart to update again.";
 
 /** The Windows launcher is a `.cmd` run from PowerShell, which needs `&` to run a quoted path. */
-function launcherCommand(launcherPath: string) {
+export function launcherCommand(launcherPath: string) {
   if (launcherPath.endsWith(".cmd")) {
     return /^[\w:\\.-]+$/.test(launcherPath)
       ? launcherPath

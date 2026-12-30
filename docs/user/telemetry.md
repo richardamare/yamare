@@ -2,6 +2,8 @@
 
 Yamare ships with product analytics off and no collection destination. The built-in telemetry settings do not enable a product event upload on their own. A custom build or managed environment can supply its own endpoint. Check the configuration of each host you connect to.
 
+Yamare disables upstream agent feedback reports, including the feedback tool and its automatic prompts.
+
 Provider requests, login, releases and external tools still use their respective services. [Data and privacy](./privacy.md) covers project content and local storage. Debug logs and exported support bundles may contain sensitive details. Inspect them before sharing.
 
 ## Export diagnostics to your own OpenTelemetry receiver

@@ -275,6 +275,9 @@ describe("isTemporaryWorktreeBranch", () => {
   it("rejects non-temporary refName names", () => {
     expect(isTemporaryWorktreeBranch(`${WORKTREE_BRANCH_PREFIX}/feature/demo`)).toBe(false);
     expect(isTemporaryWorktreeBranch("main")).toBe(false);
+    expect(isTemporaryWorktreeBranch("t3/deadbeef")).toBe(false);
+    expect(isTemporaryWorktreeBranch("t3-deadbeef")).toBe(false);
+    expect(isTemporaryWorktreeBranch("t3code/0b5e7a1c-3f2d-4e8a-9b6c-1d2e3f4a5b6c")).toBe(false);
     expect(isTemporaryWorktreeBranch(`${WORKTREE_BRANCH_PREFIX}/deadbeef-extra`)).toBe(false);
     expect(isTemporaryWorktreeBranch(`${WORKTREE_BRANCH_PREFIX}/deadbeef\u00a0`)).toBe(false);
   });

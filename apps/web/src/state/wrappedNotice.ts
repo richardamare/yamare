@@ -8,7 +8,7 @@ import { environmentThreadShells, olderSettledThreads } from "./threads";
 
 const OPENED_KEY = "t3code:wrapped-2026-opened";
 
-const hasWrappedYearAtom = createHasWrappedYearAtom({
+export const hasWrappedYearAtom = createHasWrappedYearAtom({
   threadShellsAtom: environmentThreadShells.threadShellsAtom,
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   olderSettledAtom: olderSettledThreads.olderSettledAtom,
@@ -18,8 +18,8 @@ export function markWrappedOpened() {
   writeLocalStorageValue(OPENED_KEY, true, false, Schema.Boolean);
 }
 
-export function useWrappedUnopened() {
+export function useWrappedNotice() {
   const [opened] = useLocalStorage(OPENED_KEY, false, Schema.Boolean);
   const hasYear = useAtomValue(hasWrappedYearAtom);
-  return hasYear && !opened;
+  return { available: hasYear, unopened: !opened };
 }
