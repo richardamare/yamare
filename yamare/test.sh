@@ -23,9 +23,11 @@ tests=(
   apps/server/src/policy/ManagedPolicy.test.ts
   apps/web/src/components/settings/settingsSearch.test.ts
   apps/server/src/cloud/bootService.test.ts
+  apps/server/src/cloud/cliAuthHtml.test.ts
   apps/server/src/cloud/servicePreflight.test.ts
   apps/server/src/cloud/npmRelease.test.ts
   apps/web/src/versionSkew.test.ts
+  apps/web/src/hooks/useCopyToClipboard.test.ts
   apps/web/src/branding.logic.test.ts
   apps/server/src/cli/update.test.ts
   packages/shared/src/desktopAppControl.test.ts
