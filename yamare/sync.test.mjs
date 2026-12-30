@@ -168,12 +168,20 @@ NodeTest.test("guarded paths cover fork files and removed deployment files only"
     "apps/web/public/favicon.ico",
     "apps/web/public/manifest.webmanifest",
     "docs/operations/upstream-sync.md",
+    "docs/user/install.md",
+    "docs/user/projects.md",
+    "docs/user/privacy.md",
     "apps/docs/index.md",
     "scripts/notify-discord-release.test.ts",
   ]) {
     NodeAssert.ok(isGuarded(path), path);
   }
-  for (const path of ["apps/web/src/main.tsx", "package.json", "packages/x/README.md"]) {
+  for (const path of [
+    "apps/web/src/main.tsx",
+    "package.json",
+    "packages/x/README.md",
+    "docs/user/tools.md",
+  ]) {
     NodeAssert.ok(!isGuarded(path), path);
   }
 });

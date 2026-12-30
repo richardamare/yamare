@@ -1,8 +1,8 @@
 # CLI reference (`t3`)
 
-The `t3` command runs and manages T3 Code servers, background services, remote access, threads, workflows, and diagnostics. Run `t3 --help` or `t3 <command> --help` for full flags.
+Yamare keeps the compatibility command `t3`. Use [the launcher shipped by Yamare](./install.md#command-line). On macOS, run `~/.yamare/bin/t3 --version` to confirm the build. In the examples below, use that full path if another app owns `t3` on your PATH.
 
-See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL https://t3.codes/install.sh | sh`, `irm https://t3.codes/install.ps1 | iex`, or `npx t3@latest`).
+Run `~/.yamare/bin/t3 --help` for the installed commands. Remote and hosted features depend on your own configuration. Automatic installation and updates need matching Yamare releases.
 
 ## Running and connecting
 
@@ -21,9 +21,9 @@ See [Install T3 Code](./install.md#command-line) for installation (`curl -fsSL h
 | Command               | Description                                                                                                                                         |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `t3 service`          | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md). |
-| `t3 update [version]` | Update `t3` and the service (`--channel nightly`, `--allow-downgrade`, `--yes`).                                                                    |
+| `t3 update [version]` | Update `t3` and the service (`--allow-downgrade`, `--yes`).                                                                                         |
 | `t3 install`          | Install this version as the `t3` command. To install the background service, run `t3 service install`.                                              |
-| `t3 uninstall`        | Remove the launcher, background service, and downloaded versions (keeps `~/.t3/userdata` and `service.env`).                                        |
+| `t3 uninstall`        | Remove the launcher, background service, and downloaded versions (keeps `~/.yamare/userdata` and `service.env`).                                    |
 
 ## Threads, projects, and workflows
 

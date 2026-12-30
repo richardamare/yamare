@@ -1,12 +1,32 @@
 {
-  "$schema": "https://t3.codes/schema/t3.json",
   "iconPath": "assets/dev/blueprint-web-apple-touch-180.png",
   "scripts": [
     {
-      "name": "Dev",
+      "name": "Desktop",
+      "command": "vp run dev:desktop",
+      "icon": "play",
+      "stopOnSettle": true
+    },
+    {
+      "name": "Web",
       "command": "vp run dev",
       "icon": "play",
       "stopOnSettle": true
+    },
+    {
+      "name": "Project tests",
+      "command": "vp test run --maxWorkers=2 apps/server/src/project/ProjectSpaces.test.ts apps/server/src/project/ProjectContextTurns.test.ts packages/client-runtime/src/yamare/",
+      "icon": "test"
+    },
+    {
+      "name": "Check changes",
+      "command": "vp run check:changed origin/master --concurrency 1",
+      "icon": "lint"
+    },
+    {
+      "name": "Nightly status",
+      "command": "node yamare/sync.mjs status",
+      "icon": "debug"
     },
     {
       "name": "Setup Worktree",

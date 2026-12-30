@@ -1,6 +1,6 @@
 # T3 Connect troubleshooting
 
-A T3 Connect connection passes through four stages:
+These checks apply only to a separately configured Connect service. For local builds, start with [private network pairing or SSH](./remote-access.md). A Connect request passes through four stages.
 
 1. **This device** reaches T3 Connect over the internet.
 2. **T3 Connect** verifies your sign-in and host link.
@@ -64,7 +64,7 @@ If it keeps failing, or the app says **This device can't reach T3 Connect**, che
 - **Link not yet applied**: Restart T3 Code on the host (`t3 service restart` or restart desktop app).
 - **Expired session**: Sign out of T3 Connect and sign back in.
 - **Waiting for device approval**: Approve the displayed code from an existing device or run `t3 auth connect-device approve <code>` on the host ([Approve new devices](./remote-access.md#approve-new-devices)).
-- **Machine limit reached**: Deregister an unused host or [link a paid T3 Chat account](./remote-access.md#more-machines-with-t3-chat), then restart the host.
+- If a configured service reaches its machine limit, remove unused machines or contact the service operator.
 
 ## The clock is off
 
@@ -78,7 +78,7 @@ Update T3 Code on the host machine ([Updating T3 Code](./updating.md)).
 
 | Error                                            | Fix                                                                                                                           |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `environment_link_limit_exceeded` / tunnel limit | Deregister an unused host or link a paid T3 Chat account, then restart the host.                                              |
+| `environment_link_limit_exceeded` / tunnel limit | Remove an unused host or contact your service operator.                                                                       |
 | `auth_invalid` / `invalid_bearer`                | Run `t3 connect login` (or `t3 connect logout && t3 connect`), then restart the server.                                       |
 | Expired or invalid link proof                    | Sync system clock, update T3 Code, and restart.                                                                               |
 | HTTP 403 (unrecognized)                          | If device approval is on, update the client and approve it; otherwise check proxies/firewalls and save any Cloudflare Ray ID. |
@@ -88,9 +88,9 @@ After fixing a permanent error, restart the host (`t3 service restart` or restar
 
 ## Report a problem
 
-Open an issue on [GitHub](https://github.com/pingdotgg/t3code/issues) with:
+Gather this information privately before contacting your service operator. Inspect it for sensitive data before sharing.
 
 - **Copy diagnostics** from the environment's **Details**
 - Output of `t3 connect status` on the host
 - Trace ID (if shown)
-- `~/.t3/userdata/logs/relay-client.ndjson` (tunnel tokens are already stripped)
+- `~/.yamare/userdata/logs/relay-client.ndjson` (tunnel tokens are already stripped)

@@ -1,71 +1,56 @@
-# Release Runbook
+# Releasing Yamare
 
-Unified release workflow: `.github/workflows/release.yml`. Beta is a product label, not a release channel—channels remain `stable` and `nightly` (plus `preview` for maintainer test builds). Changing the label strands macOS installs older than `keepMacAppName` in `DesktopUpdates.ts`: they are renamed and do not relaunch, so wait until few remain.
+The [Desktop workflow](../../.github/workflows/ci.yml) verifies pushes to `master`. The [macOS release workflow](../../.github/workflows/release-macos.yml) publishes only when the maintainer runs it manually. A normal push, tag or nightly import never signs or publishes an app.
 
-## Channels and triggers
+## Versions
 
-- **Stable (`channel=stable` on `main`, or pushing a `vX.Y.Z` tag):** Manual dispatch promotes the commit from the **highest published nightly version** using its base version unless overridden. Pushing a `vX.Y.Z` tag ships that exact commit. Finalization commits version bumps to `main` using `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY`.
-- **Nightly (scheduled every 30 min when new commits exist and >=6 h elapsed, or manual `channel=nightly` on `main`):** Publishes a GitHub prerelease, `nightly` desktop updater channel, `nightly` npm dist-tag, hosted `nightly` web alias, and marketing site. Does not bump versions on `main`.
-  - Pause/resume automatic nightlies: `gh variable set PAUSE_NIGHTLY -b true -R pingdotgg/t3code` / `gh variable delete PAUSE_NIGHTLY -R pingdotgg/t3code`.
-- **Preview (`channel=preview`, any branch—default dispatch channel):** Exercises build, signing, notarization, and smoke tests into a **draft** GitHub release and skips npm, web, AUR, and announcements. **Never publish a preview draft or push a test tag**—there is no dry-run tag path (any non-nightly `v*` tag publishes stable), and published preview tags hide nightlies from the update feed. Rebase onto `main` before dispatching `preview`.
-- **PR macOS previews:** Applying the `preview:mac` label triggers a two-workflow split (`desktop-macos-preview.yml` builds the untrusted JS bundle; `desktop-macos-preview-publish.yml` checks author trust against `main`'s `.github/VOUCHED.td`, packages/signs using `main`, and publishes to rolling `desktop-preview`). One-shot per commit; label is removed automatically.
+[The upstream pin](../../yamare/upstream.json) records both the source revision and Yamare’s version. A published upstream nightly is an input to development. Desktop users follow the stable Yamare feed.
 
-## Critical release invariants
+| Change in a single import | Yamare change from 2.4.7 |
+| ------------------------- | ------------------------ |
+| Same tag and commit       | 2.4.7                    |
+| New build, date or patch  | 2.4.8                    |
+| New minor                 | 2.5.0                    |
+| New major                 | 3.0.0                    |
 
-- **Server self-update ordering:** Connected servers update to the exact client version by downloading the GitHub Release CLI archive (or `npx t3@<version>`). Keep the release graph order strictly: `release` (CLI archives + `SHA256SUMS` + desktop installers) → `publish_cli` (`t3` npm launcher) → `deploy_web` (hosted channel alias). Never publish clients before the archives and npm launcher exist.
-- **Publishing is all or nothing:** `.github/scripts/publish-release.cjs` uploads every file to a draft, then makes it public. A re-run reuses the draft a failed attempt left. A release that is already public is never changed; to replace its files, delete the release first.
-- **Standalone CLI archives & Node pin:** `engines.node` in root `package.json` must stay exact (Node SEA builds reject mismatches). There is no macOS x64 CLI archive (SEA is unsupported there; x64 desktop uses Electron).
-- **Smoke fixture:** `scripts/fixtures/desktop-launch` is intentionally an old SQLite snapshot to verify forward migrations on packaged builds—never regenerate it on schema changes.
-- **Managed policy fixtures:** `apps/server/src/policy/fixtures/v*.json` are frozen policy snapshots from shipped releases—never edit or delete their keys on schema changes. On each stable release, copy `apps/server/src/policy/fixtures/current.json` to `vX.Y.Z.json` and freeze any new Windows Group Policy names in `apps/server/src/policy/policyTemplates.test.ts`.
-- **Hosted web & marketing:** Vercel Git auto-deployments stay disabled (`apps/{web,marketing}/vercel.ts`). Releases build with `--skip-domain` and alias `app.t3.codes` / `latest.app.t3.codes` (stable) or `nightly.app.t3.codes` + marketing (nightly) only after publication.
+An import increments once even if several nightlies were skipped. For a Yamare-only release, use `node yamare/version.mjs bump patch`, `minor` or `major` as appropriate. The script updates the pin and the four public-facing package versions together. Check the result with `node yamare/version.mjs current` and `node yamare/sync.mjs verify`. Preview builds use an additional date and unique run number. Every published stable version must be greater than all existing stable tags.
 
-## Update feed
+## One-time Apple setup
 
-The desktop updater takes the higher version from GitHub's `releases.atom` and the `update-feed` release's `nightly.json`. It can also scan the GitHub API if Atom has no nightly. **Never delete the `update-feed` release.**
+1. Obtain a [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates) and export its certificate and private key together as a password-protected PKCS#12 file. An Apple Development identity cannot sign a distribution build.
+2. Create an App Store Connect team API key with access to [Apple notarization](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Retain the private key securely. Obtain its key ID and issuer ID from the same team.
+3. In the repository’s [deployment environments](https://github.com/richardamare/yamare/settings/environments), configure `macos-release` for `master` only. Require a maintainer’s approval, permit the sole maintainer to review their own dispatch and disallow administrator bypass. Store the five entries below **only in that environment**.
 
-- **Retrying a release.** Once a higher nightly ships, start a fresh run on `main`. Retrying an older run can use an old workflow that predates the rollback check.
-- **Pointer failure.** Each nightly and unpaused scheduled run checks `nightly.json` against the highest published nightly version and verifies repairs at the public download URL. Check the download and the GitHub release assets if verification fails. The next scheduled run retries the repair.
-- **Atom warning.** Older installs rely on the first nightly among GitHub's ten most recent tags. GitHub can lag just after publication. If the warning persists, inspect the tags in the job log. Only remove confirmed stray tags. Converting a release to a draft leaves its tag in place.
-- **To pull a bad nightly:** delete its release and tag, run `gh release delete-asset update-feed nightly.json` (so installs fall back until the next tick rewrites it), and move npm's `nightly` dist-tag back with `npm dist-tag add t3@<last-good> nightly`.
+| Environment secret | Value                                                                  |
+| ------------------ | ---------------------------------------------------------------------- |
+| `CSC_LINK`         | Base64 of the .p12 file, one line, without a data URL prefix           |
+| `CSC_KEY_PASSWORD` | Password used to export that .p12                                      |
+| `APPLE_API_KEY`    | Raw multiline contents of the .p8 file including the header and footer |
+| `APPLE_API_KEY_ID` | App Store Connect key ID                                               |
+| `APPLE_API_ISSUER` | App Store Connect issuer ID                                            |
 
-## T3 Connect relay deployment
+Keep the files outside the checkout. Never put their contents in chat, a GitHub Actions input, an artifact, a build log or a checked-in environment file. A regular Developer ID build uses [Yamare’s entitlements](../../yamare/entitlements.mac.plist) and needs no hosted service, Clerk key or passkey provisioning profile.
 
-`.github/workflows/deploy-relay.yml` deploys Alchemy stage `prod` on every push to `main`. See [infra/relay/README.md](../../infra/relay/README.md#deployment-ci) for required variables/secrets. Keep `.env.example` in sync with `production` public identifiers so preview builds work off non-`main` branches. After editing a secret/variable, manually run **Deploy T3 Connect relay** (with `force` unchecked).
+## Publish from the tested revision
 
-Labeling a same-repo PR `relay:preview` deploys stage `pr-<number>` (cleaned up on unlabel/close).
+1. Review the version, source pin, signing scripts, release workflow and dependency changes. Push the verified commit directly to `master` and wait for every [Desktop job](https://github.com/richardamare/yamare/actions/workflows/ci.yml) on this revision to succeed.
+2. Open [Release Yamare for macOS](https://github.com/richardamare/yamare/actions/workflows/release-macos.yml). Select `master` and enter the current Yamare version without a `v`. Approve the environment only for the intended SHA.
+3. The workflow builds the app and matching CLI archives. It signs and notarizes the Apple silicon app, disk image and macOS CLI. It validates the app identity, runtime entitlements, ticket, update configuration and Gatekeeper assessment. It launches the installer and CLI without signing credentials. The signing job has read-only repository access.
+4. The publication job receives no Apple secrets. It checks the signed hashes and the final allowlist, builds `SHA256SUMS`, uploads to a draft, compares GitHub’s asset digests and verifies the branch head again. Only then does it publish `vX.Y.Z`. A retry can resume a matching machine-created draft. Investigate unrelated drafts and releases manually.
+5. On another Mac, open the downloaded DMG and drag Yamare into Applications. Start the app, connect a provider and verify a local project, dictation and an authenticated SSH connection. Keep a test project for the next update.
 
-### Managed tunnel cleanup rollout
+## Release contents and acceptance
 
-`RELAY_TUNNEL_CLEANUP_MODE` and `RELAY_LEGACY_TUNNEL_CLEANUP_MODE` accept `off` (default), `dry-run`, or `enabled` and take effect on the next relay deploy (without `force`). Monitor `relay.managed_endpoint_reaper.sweep` spans in Axiom. To stop cleanup during an incident, set the mode to `off` and redeploy the relay.
+The installer is `Yamare-X.Y.Z-arm64.dmg`. The updater uses `latest-mac.yml`, `Yamare-X.Y.Z-arm64.zip` and its `.blockmap`. The stable GitHub feed and app identity `io.github.richardamare.yamare` must remain unchanged across releases. The signed ZIP contains the stapled app. The DMG has its own staple. Hashes are calculated after stapling.
 
-## Mobile releases
+The four CLI downloads use `t3-X.Y.Z-{darwin-arm64,linux-x64,linux-arm64}.tar.gz` and `t3-X.Y.Z-win32-x64.zip`. The protocol expects those names. Linux and Windows CLI archives are checksum-verified. This workflow publishes no Windows or Linux desktop installer. Their unsigned installers are available as short-lived CI artifacts.
 
-- **iOS TestFlight / App Store:** Merges to `main` publish compatible OTAs and build TestFlight prereleases (`testflight` profile at `3.0.0`). To cut an App Store build, dispatch **Mobile EAS Production** (`mode=build`, `profile=production`, `platform=ios`, explicit version). Before shipping `3.0.0` to the App Store, advance `build.testflight.env.T3CODE_MOBILE_VERSION` in `apps/mobile/eas.json` to the next unreleased major.
-- **Android APK mirror:** `.github/workflows/mobile-android-apk.yml` polls Google Play Alpha hourly and mirrors new Play-signed universal APKs to `android-beta-<build-number>` prereleases (`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`). Nightlies attach the latest internal-testing APK when available.
+The first signed install is manual, including for preview users. Prove automatic updates with **two real signed releases** using the same Developer ID team. Leave the older release open on an unmetered connection, publish the next version, check the download, quit normally, reopen, verify the newer version under About and confirm the same project and task survived. Also exercise the manual update action. An unsigned smoke test cannot establish this result.
 
-## Windows payload topology and update validation
+## Recovery
 
-Windows packages the bundled server in `resources/server.asar`, with native modules and large web assets in `server.asar.unpacked` (updates reuse the assets when they did not change), and embeds the matching-architecture Linux CLI archive as `resources/wsl-runtime.tar.gz` + SHA-256 sidecar (passed via `--wsl-runtime`). Avoid whole-package smart unpacking (keeps unpacked file counts and NSIS differential blockmaps bounded). `scripts/build-desktop-artifact.ts` enforces all structural, native-load, and WSL archive checks at build time.
+- If the branch advances, rerun Desktop on the new revision and dispatch that revision after review.
+- Missing credentials, an invalid identity, a rejected notarization, incomplete uploads or smoke failures must stop publication. Inspect the failed job and fix the cause. Never relax verification to unblock a release.
+- If an already published version is defective, revert the change in source, bump Yamare and release a newer signed version. Preserve published tags and assets.
 
-## One-time credentials setup
-
-### npm OIDC trusted publishing
-
-Configure `t3` on npm with GitHub Actions Trusted Publishing for `.github/workflows/release.yml` (the workflow publishes only the `t3` launcher tarball via `npm publish --provenance`). Set the publisher's environment to `production`, which `publish_cli` declares.
-
-### Apple signing and notarization (macOS)
-
-- **Secrets:** `CSC_LINK` (base64 `.p12`), `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (raw `.p8`), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE` (base64 profile for `com.t3tools.t3code` with Associated Domains).
-- **Variables:** `APPLE_TEAM_ID`, optional `CLERK_PASSKEY_RP_DOMAINS`.
-- The packager only enables passkey entitlements (`keychain-access-groups`, `com.apple.developer.web-browser.public-key-credential`) present in the provisioning profile; regenerate and re-upload `MACOS_PROVISIONING_PROFILE` after Apple approves managed capabilities. Complete Clerk AASA setup per [Connect setup](./02_connect-setup.md#desktop-passkeys).
-
-### Azure Trusted Signing (Windows)
-
-Set secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT_NAME`, `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME`, and `AZURE_TRUSTED_SIGNING_PUBLISHER_NAME` with an Entra service principal granted Trusted Signing permissions.
-
-## Ongoing stable release checklist
-
-1. Verify the latest nightly (desktop launch, `npm view t3@<version> version`, remote server update + DB migration smoke test).
-2. Dispatch **Release** on `main` with `channel=stable` (leave `version` blank unless overriding the nightly's base version).
-3. Confirm the commit `Preflight` reports matches the verified nightly, then verify `release` → `publish_cli` → `deploy_web` all succeed.
-4. Smoke-test the published artifacts.
+See [nightly imports](upstream-sync.md) and [development builds](00_development.md).

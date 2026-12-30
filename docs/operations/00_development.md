@@ -1,54 +1,30 @@
-# Development
+# Developing Yamare
 
 ## First checkout
 
-Install [Vite+](https://viteplus.dev/guide/) (`vp` provides the pinned Node version from `package.json`):
+Install Git, [Vite+](https://viteplus.dev/guide/) and Rust. On macOS use Xcode 26 or newer for packaging. Vite+ selects the pinned Node and pnpm versions. On Windows include `-c core.longpaths=true` after `git clone`.
 
 ```sh
-curl -fsSL https://vite.plus | bash
-# Windows PowerShell: irm https://vite.plus/ps1 | iex
+git clone https://github.com/richardamare/yamare.git
+cd yamare
+vp install --frozen-lockfile
+node yamare/sync.mjs verify
+vp run dev:desktop
 ```
 
-On Windows, clone with long paths enabled so `.repos/` checks out cleanly:
-
-```powershell
-git clone -c core.longpaths=true https://github.com/pingdotgg/t3code.git
-```
-
-From the repository root:
-
-```sh
-vp i
-vp run dev
-```
-
-Open the pairing URL printed by the dev runner (the bare origin does not authenticate a new browser). Prefer a container? See [Dev container](./01_devcontainer.md).
-
-## Forge mirror (optional)
-
-GitHub is the source of truth; [source.tanstack.com/@pingdotgg/t3code](https://source.tanstack.com/@pingdotgg/t3code) is a two-way mirror for parallel agent work:
-
-```sh
-git remote set-url origin https://source.tanstack.com/@pingdotgg/t3code.git
-git remote add github https://github.com/pingdotgg/t3code.git
-src auth login --web && src auth setup-git
-```
-
-With `origin` on the mirror, use `src` instead of `gh`. PRs into `main` still merge on GitHub, and numbers can differ between forges—use the GitHub number in text that reaches GitHub.
+Read [AGENTS.md](../../AGENTS.md) and [the project implementation guide](../internals/yamare.md). Work directly on `master`. Pull from `origin` with `git pull --ff-only origin master`. Import upstream through [the nightly procedure](./upstream-sync.md).
 
 ## Running dev servers
 
-- `vp run dev` (server + web), `vp run dev:desktop` (Electron), `vp run dev:server`, `vp run dev:web`. See [apps/mobile/README.md](../../apps/mobile/README.md) for mobile.
-- To hot reload a trusted worktree in the desktop app you already have open, run `vp run dev:web` in that worktree and paste its **Local** URL into **View → Use Custom Frontend…**. This starts only Vite. The checkout needs the desktop frontend plugin in its Vite config and a compatible desktop bridge and server API. Leave T3 Connect settings unset to inherit the desktop build’s public configuration. See [custom frontends](../user/custom-frontends.md) for LAN and Tailscale setup, verification and recovery.
-- Pass flags directly after the task name (e.g. `vp run dev --home-dir /tmp/t3code-dev`, `--browser`).
-- **State and ports:** Linked worktrees default to `<worktree>/.t3/userdata` (outranking `T3CODE_HOME`) and seed on first start from a read-only snapshot of `~/.t3/userdata/statev2.sqlite` when it is at most 500 MiB (`--no-seed` or `T3CODE_DEV_SEED=0` skips; `vp run migrate-dev-db` refreshes manually). Plain clones and the main checkout default to `~/.t3/dev`. Never point a dev server at `~/.t3/userdata`. Read actual ports from `[dev-runner]` output (`T3CODE_PORT_OFFSET` / `T3CODE_DEV_INSTANCE` override).
-- **Resource monitor:** First start builds `native/resource-monitor` via Cargo when missing; without Rust, dev starts without process telemetry.
-- **Sharing:** `vp run dev --share` exposes the web port over Tailscale and prints a pairing URL. Add `--built` to serve `apps/web/dist` via `vp build --watch` (no HMR, faster over slow links). Never set `VITE_HTTP_URL` or `VITE_WS_URL` in dev—Vite proxies `/api` and `/ws` single-origin.
-- **Startup profiling:** `vp run profile:startup` captures the first 20 s of Node processes under `.t3/startup-profiles/<timestamp>`.
+- `vp run dev:desktop` opens Electron. `vp run dev` runs the server and web client. `vp run dev:server` and `vp run dev:web` run individual components.
+- Use `vp run dev:desktop --home-dir /path/to/empty-test-profile` to isolate a session. Plain clones default to `~/.yamare/dev`. Linked worktrees default to their own `.t3` directory. Leave `T3CODE_DEV_SEED` unset to start with an empty database. Never test against the installed profile.
+- [Project actions](../../t3.json) include installation for new worktrees, desktop and web dev servers, focused project tests, change checks and nightly status. Worktree setup installs the lockfile without linking credentials from another checkout. Its status markers live in `.t3/`.
+- Read ports from the dev runner output. Leave `VITE_HTTP_URL` and `VITE_WS_URL` unset. Vite proxies local API and WebSocket traffic. Share only on request and treat pairing URLs as credentials.
+- A first run can build the resource monitor with Cargo. Use `vp run profile:startup` to capture the first 20 seconds of Node processes under `.t3/startup-profiles/`.
 
 ### Measure history reads locally
 
-Set `T3CODE_DEBUG_HISTORY_READS=1` in the **server process** environment and restart that server. For a managed service, put the line in `service.env` under its T3 home. Only the exact value `1` enables the probe. Unset it and restart to stop. Existing files remain on disk.
+Set `T3CODE_DEBUG_HISTORY_READS=1` in the **server process** environment and restart that server. For a managed service, put the line in `service.env` under its Yamare home. Only the exact value `1` enables the probe. Unset it and restart to stop. Existing files remain on disk.
 
 Each minute and on clean shutdown, the server appends one aggregate to `debug/history-reads.ndjson` next to the database, with up to three numbered backups at 4 MiB per file. The probe has no upload path. It keeps source thread IDs in memory for a batched read-only lookup. It writes no IDs, titles, search terms, commands, tool names or content.
 
@@ -65,7 +41,7 @@ Subagents and background shells only exist on ACP v2. To see them, add another l
 
 ### Reusable dev credential
 
-Only use this on a hostname where you trust every service (browsers share cookies across ports on the same hostname). Generate one secret once and put it in the main checkout's gitignored `.env` (which `t3.json` links into worktrees):
+Only use this on a hostname where you trust every service (browsers share cookies across ports on the same hostname). Generate one secret once and put it in this checkout’s ignored `.env` file:
 
 ```sh
 openssl rand -hex 32
@@ -76,17 +52,16 @@ Restart `vp run dev --share` and open its printed pairing URL once per browser p
 
 ## Checks
 
-- `vp run check:changed` — CI's fast checks for your branch (format, lint, knip, i18n catalogs, lint and type check of the affected packages, nearby tests, and React Compiler coverage).
-- Focused iteration: `vp test run <files>`, `vp run check <paths>`, `vp run knip:check`, `vp run lint:mobile`.
-- `apps/web` uses real Chromium (`*.browser.test.{ts,tsx}`) for DOM/React tests (no jsdom) and Node for `*.test.ts`.
-- `vp run check` is the one static check: format, lint, type errors and the Effect rules in Oxlint's type-aware pass, plus `astro check` for `apps/marketing`. Pass paths to check part of the workspace. It runs `effect-tsgo vp check`, the Effect build of Oxlint; stock `vp lint` and `vp check` reject the config's `effecttsgo` plugin. On Windows, open the workspace through WSL for VS Code's `.vscode/tsdk/tsgo`.
+From the repository root, run `node --test yamare/*.test.mjs` and `bash yamare/test.sh` for the focused distribution checks. Use `vp run check <paths>` for formatting, types, lint and Effect rules. Use `vp test run <files>` for unit tests. Run browser tests in `apps/web` with `vp test run --project browser --maxWorkers=2 src/yamare/Workspace.browser.test.tsx`.
+
+Stage the intended changes, then run `vp run check:changed origin/master --concurrency 1`. See the [Desktop workflow](../../.github/workflows/ci.yml) for hosted checks and platform packaging.
 
 ## Desktop artifacts
 
-Unsigned local builds write to `release/`:
+Local development builds write to `release/`. Run the command for your platform.
 
 ```sh
-vp run dist:desktop:dmg
+vp run dist:desktop:dmg:arm64
 vp run dist:desktop:linux
 vp run dist:desktop:win
 # Linux ARM64: vp run dist:desktop:artifact --platform linux --target AppImage --arch arm64
@@ -111,7 +86,7 @@ sudo pacman -S base-devel libsecret pkgconf imagemagick gtk3 nss alsa-lib mesa
 
 ### macOS DMG prerequisites
 
-Install Xcode Command Line Tools (`xcode-select --install`) and Rust. For cross-arch/universal builds:
+Install Xcode, its command line tools and Rust. For cross-architecture builds, install the matching Rust targets.
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -125,4 +100,4 @@ Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development wit
 rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
 ```
 
-WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md) and [Connect setup](./02_connect-setup.md#desktop-passkeys).
+A Windows installer with WSL support needs a matching Linux CLI archive passed via `--wsl-runtime`. The standard Windows preview runs its server on Windows. The [release guide](./03_release.md) covers Apple signing, notarization and updates.

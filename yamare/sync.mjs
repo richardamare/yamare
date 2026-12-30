@@ -48,6 +48,8 @@ const owned = [
   /^(\.env\.example|t3\.json)$/,
   /^apps\/web\/public\/(apple-touch-icon\.png|favicon[^/]*\.(png|ico)|icon-[^/]*\.png|manifest\.webmanifest)$/,
   /^docs\/operations\/(03_release|upstream-sync)\.md$/,
+  /^docs\/user\/(install|projects|privacy|telemetry|updating|welcome-page|faq)\.md$/,
+  /^docs\/internals\/yamare\.md$/,
 ];
 export const isGuarded = (path) => [...owned, ...removed].some((pattern) => pattern.test(path));
 

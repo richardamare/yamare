@@ -1,5 +1,7 @@
 # Threads from older T3 Code versions
 
+**Upstream reference only.** A fresh Yamare installation starts with an empty profile under `~/.yamare`. Its setup leaves T3 Code and T3 Code Nightly profiles untouched. Keep their live profiles separate. See [the Yamare setup guide](./projects.md).
+
 On your first V2 launch, T3 Code automatically copies your V1 database (`state.sqlite`) to `statev2.sqlite` in the same data directory and migrates it. V1 and V2 stay independent afterward (changes in one do not sync to the other), while settings, attachments, and workspace files remain shared.
 
 ## What migrates

@@ -1,0 +1,39 @@
+# Yamare implementation guide
+
+Yamare maintains a desktop distribution and a project workspace on top of the T3 Code server, protocol, provider adapters and desktop shell. The existing orchestration engine owns actual runs, approvals, cancellation and parent-child relationships. The project workspace records user intent and shows results.
+
+## Where to make changes
+
+| Concern                                      | Primary source                                                                                                                                                                                            |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App name, bundle, data root, links           | [Yamare identity](../../packages/shared/src/yamare.ts), [build branding](../../scripts/lib/yamare-brand.ts), [thread links](../../packages/shared/src/threadLinks.ts)                                     |
+| Project knowledge, roles, tasks and evidence | [Wire schema](../../packages/contracts/src/projectSpace.ts), [storage service](../../apps/server/src/project/ProjectSpaces.ts), [migration stream](../../apps/server/src/persistence/YamareMigrations.ts) |
+| Context sent to an agent                     | [Rendering](../../apps/server/src/project/projectSpaceContext.ts) and the turn-start call site in the server                                                                                              |
+| Sidebar, dialogs and task dock               | [Workspace components](../../apps/web/src/yamare), [client actions](../../apps/web/src/yamare/projectSpace.ts)                                                                                            |
+| Worker state and checkpoints                 | [Worker task functions](../../packages/client-runtime/src/yamare/workerTasks.ts), [status groups](../../packages/client-runtime/src/yamare/taskStatusGroups.ts)                                           |
+| Native builds and updates                    | [Packaging](../../scripts/build-desktop-artifact.ts), [desktop updater](../../apps/desktop/src/updates), [release scripts](../../yamare)                                                                  |
+| Nightly upgrades                             | [Pin](../../yamare/upstream.json), [import](../../yamare/sync.mjs), [version mapping](../../yamare/version.mjs)                                                                                           |
+
+## Persistence and isolation
+
+Each project’s records live on its environment’s server in the local SQLite database. A separate Yamare migration stream avoids competing with upstream migration numbers. Writes carry an expected revision. A stale write fails so the user can retain their edits and reopen the latest data. The server validates thread membership before assigning a role. A child worker cannot become a coordinator.
+
+Reference files are bounded UTF-8 snapshots. The turn-start path scopes context to a project and role. It marks documents as untrusted reference material. Workers receive common instructions and documents. The coordinator receives its role and the named assistant directory. An assistant’s private instructions apply only to its own conversation. User task notes are excluded from this path.
+
+Delivery is tracked per provider conversation. A change to the context, a new native conversation or a relevant compaction makes delivery eligible again. Clearing context sends a removal notice where needed. A dropped prompt must not suppress a later delivery.
+
+## Task lifecycle
+
+1. A user writes a brief and selects the intended model and isolation. Saving a personal task alone sends nothing. Delegation is a request to the coordinator. An actual worker exists only when the runtime records one.
+2. For a tracked assignment the client saves the intended coordinator and message ID before the send. The server resolves an exact message and run to an application-owned child in the same project. It never picks a worker by title or recency. Ambiguous results need a human check.
+3. The worker view reads the existing thread family. It fetches the complete projection on demand when an overview omits a long response. Only IDs and status changes for pending assignments trigger receipt refreshes.
+4. A single completed run can supply a bounded checkpoint for an active owner record. An independent reviewer has a separate thread and evidence slot. The owner chooses final acceptance. An uncertain send is never retried automatically.
+5. A handoff sends only selected records after the user previews or edits the message. A check-in shares the matching workers’ display metadata and links. Limits and text handling live in the contract and client modules above.
+
+Startup and launch records should contain only the identifiers and state needed to resume the UI. Never seed development from an installed app by default. Keep the desktop profile, background services, command launcher, protocol handlers and update feed independent.
+
+## Upgrade review
+
+An upstream merge can change provider delivery, Markdown parsing, preload/IPC, signing defaults or path ownership without a text conflict. Run the [nightly checklist](../operations/upstream-sync.md) and [release checks](../operations/03_release.md). Verify workflows remain restricted to this repository. Revisit adapter compatibility, translation keys, sidebar behavior, permissions and native packaging on every affected platform.
+
+The sidebar, compact bot composer and task groups adapt MIT-licensed code from [Up.computer](https://github.com/krl-gr/upcomputer/tree/c9b87f679c9eb75456a23079f47e33cafdd9ef6b). Preserve [the notice](../../third-party-licenses/upcomputer.txt) in source and distributed attribution. Project tracking and recovery are implemented against Yamare’s own contracts and orchestration projections.

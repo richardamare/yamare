@@ -1,0 +1,62 @@
+# Set up a project and coordinate work
+
+A Yamare project connects a folder, a coordinator conversation, shared instructions, reference documents, specialists and tasks. A project can start empty. You can also use an existing folder without moving its files.
+
+## Set up the coordinator
+
+1. On the welcome screen choose **Start**. Select **Create a project** or the plus beside **Projects**.
+2. Enter a name, choose **New folder** or **Existing folder**, and create or open the project. A new local project starts as a Git repository under `~/.yamare/projects` by default.
+3. Choose **New conversation** for the coordinator and select an authenticated model. You can select an existing conversation from this project, or choose **Set up later**. No provider is needed for personal task notes.
+4. Add instructions and a reference note. **Add text** stores a document. **Add files** copies supported text files. Check the content before sharing it with providers.
+5. Choose **Create coordinator**. Return to this ongoing conversation through **Bots → Coordinator**. Use **Project instructions** to change the setup.
+
+### Starter instructions
+
+Adjust this to the project’s permissions and goals.
+
+> Keep decisions in this conversation. When I ask you to delegate, assign one concrete outcome per worker. Give each worker acceptance criteria and ask for evidence, remaining risks and a link to the result. Isolate parallel edits in separate worktrees.
+>
+> Start with decisions you need from me. Then summarize completed work, active work and blockers. Keep unanswered questions visible. Ask before changing the scope or provider. Have a separate reviewer check substantial changes. Leave final acceptance to me.
+
+Try a first request in the coordinator chat.
+
+> We need a plan to ship the first desktop release. Delegate a read-only review of the build instructions and a separate review of the test plan. Ask each for the biggest risk and the evidence behind it. Bring me the two findings and the decision I should make first. Leave files unchanged.
+
+## Give specialists their own conversations
+
+Use **Bots → +**. Give a bot a name, a role and an available model. For example, a release editor could turn verified results into a change summary and flag unverified claims. Its role applies to its own conversation. Ask the coordinator to consult that bot by name to reuse the existing conversation.
+
+A new worker is useful for an isolated assignment or independent review. **Worker tasks** tracks delegated work under the current coordinator. A bot can remain available across many assignments.
+
+## Delegate, follow up and review
+
+- Under **My tasks**, choose **+** and save a title, notes and status. Notes stay in this project until you share them. Starting a delegation from a task can prefill the brief from its notes. Review and remove anything private before sending.
+- Under **Worker tasks**, choose **+** or **Delegate a task**. Write a brief, select the worker model and choose a shared folder or separate Git worktree. A worktree needs a Git repository with a commit. Enable **Track in My tasks** for a durable owner record. **Send to coordinator** asks the model to launch the worker. Confirm the actual model and worker in the resulting thread.
+- Open a row to read the result, respond to a pending question, stop active work or follow up in the same worker conversation. **Request review…** asks for a fresh reviewer. Pick the reviewer’s provider and model separately. Use the original worker link and evidence to define what to check.
+- Tracked results move to **To Verify**. Check the output and reviewer’s evidence before changing the owner record to **Done**. A completed worker run can still leave unresolved work. Interrupted or failed assignments need attention.
+- For workers started in chat, **Save checkpoint** creates an owner record. **Update checkpoint** refreshes a matching record. Full results stay in their threads. Saved evidence is limited to 4,000 characters for each worker and reviewer and is marked when excerpted.
+
+## Check in or hand work over
+
+**Check in** prepares a status request from the matching workers’ names, statuses and links. Filter by text or status to narrow the list. Review or edit the request before sending. The coordinator is asked to report decisions, evidence and unresolved work using read-only tools. Tool permissions come from the conversation’s [permission mode](permission-modes.md).
+
+**Copy checkpoint** copies matching records as Markdown. Treat it as sensitive, especially when it includes owner notes.
+
+To replace a long-running coordinator, open **Project instructions**, choose **New conversation**, pick a model and create the replacement. Under **My tasks**, choose **Prepare handoff**, check the records to share, inspect the message, redact anything private and choose **Send handoff**. A replacement gets shared project context and the handoff you select. Earlier conversations remain in Threads. Return to one by selecting it as coordinator again.
+
+## What persists
+
+Project instructions, documents, roles, tasks, decisions and evidence live in the environment hosting the project. Project agents receive shared instructions and knowledge, including delegated children. A text file is a snapshot. Replace it when its source changes. The project allows 16,000 instruction characters, up to 50 documents totaling 40,000 characters, 20 bots and 500 personal tasks.
+
+Context changes apply to later turns. Deleting a note cannot recall earlier input already sent to a provider. Restarting Yamare can recover links to assignments without replaying the send. Keep credentials and unrelated private data out of project knowledge. See [privacy](privacy.md).
+
+## Troubleshooting
+
+| What you see                  | Next step                                                                                                                    |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| No agent is ready             | Open **Settings → Providers**, install or authenticate a provider on this environment, then return to the project.           |
+| Coordinator is waiting        | Open its conversation and answer the pending question or approval.                                                           |
+| Delivery unconfirmed          | Check the coordinator conversation and refresh the task. Avoid repeating a send until you know whether the original arrived. |
+| Several workers on one brief  | Yamare leaves the automatic link unresolved. Inspect the worker threads and save the correct checkpoints explicitly.         |
+| Project changed while editing | Copy your changes and reopen the project or task to edit the latest revision.                                                |
+| I need the entire report      | Use **Open worker** or **Open reviewer** to inspect the source conversation.                                                 |

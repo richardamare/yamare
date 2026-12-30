@@ -1,12 +1,21 @@
 # Yamare
 
-Yamare is a macOS app for running coding agents in your own projects. Use the same workspace to start a thread, review a diff, run a terminal, and hand work between providers.
+Run a project from one ongoing conversation. Give the coordinator shared instructions and reference notes, delegate work to different coding agents, review their evidence and pick up where you left off.
 
 **Yamare is an independent, unofficial project based on [T3 Code](https://github.com/pingdotgg/t3code). It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.**
 
+## Start a project
+
+1. Create a new project or choose an existing folder. Select a model for your coordinator, or set it up later.
+2. Add project instructions and reference material. Use **Bots** for ongoing conversations with specialists.
+3. Open **Tasks**. Keep personal notes in **My tasks**. Under **Worker tasks**, assign a brief, follow progress and ask for an independent review.
+4. Use **Check in** for a status report. Review the evidence before marking a task **Done**. Use **Prepare handoff** to share selected records with another coordinator.
+
+[Project walkthrough](docs/user/projects.md) · [Install](docs/user/install.md) · [Privacy](docs/user/privacy.md) · [Troubleshooting](docs/user/projects.md#troubleshooting)
+
 ## Run on Apple silicon
 
-Install Git, [Vite+](https://viteplus.dev/guide/), Rust, and Xcode 26 or newer. Vite+ selects the versions of Node and pnpm pinned in this repository.
+Install Git, [Vite+](https://viteplus.dev/guide/), Rust and Xcode 26 or newer. Vite+ selects the pinned Node and pnpm versions.
 
 ```sh
 git clone https://github.com/richardamare/yamare.git
@@ -15,16 +24,20 @@ vp install --frozen-lockfile
 vp run dev:desktop
 ```
 
-Sign in to a provider in Settings. Development uses a separate profile. Installed builds use `~/.yamare` and their own Electron profile. Yamare does not migrate T3 Code projects, threads, or settings on first launch. Your provider CLIs may already be signed in.
+Sign in to a provider in Settings. A provider CLI you already use may be ready. Yamare starts with an empty profile. It leaves T3 Code projects, threads and settings in place.
 
-## Install a release
+## Install a build
 
-When a signed build is available, download the Apple silicon DMG from [Yamare releases](https://github.com/richardamare/yamare/releases), open it, and drag Yamare into Applications. Updates come from this repository. Apple silicon is the first release target. The Windows and Linux builds share the same source.
+The [Desktop workflow](https://github.com/richardamare/yamare/actions/workflows/ci.yml) builds preview installers for macOS on Apple silicon, Windows x64 and Linux x64. These are development artifacts. A preview has no automatic update feed.
 
-## Work on Yamare
+When a signed build is available, download the Apple silicon DMG from [Yamare releases](https://github.com/richardamare/yamare/releases), open it and drag Yamare into Applications. Install the first signed build manually. Its updater uses this repository’s stable releases.
 
-Read [the agent guide](AGENTS.md) before changing code. Keep the upstream history intact. Maintainers push verified changes directly to `master`. Public issues and pull requests are disabled. See [Contributing](CONTRIBUTING.md) and the [architecture overview](docs/internals/01_architecture.md).
+## Maintain Yamare
+
+[Agent instructions](AGENTS.md) · [Nightly imports](docs/operations/upstream-sync.md) · [Release guide](docs/operations/03_release.md) · [Architecture](docs/internals/yamare.md)
+
+This standalone repository keeps its own semantic version. It imports the latest published T3 Code nightly through a reviewed merge. Maintainers push verified changes directly to `master`. Public issues and pull requests are disabled. [Report a vulnerability privately](.github/SECURITY.md).
 
 ## Attribution
 
-The original source is by T3 Tools, Inc. and the [T3 Code contributors](https://github.com/pingdotgg/t3code/graphs/contributors). The source is available under the [MIT license](LICENSE). The [upstream trademark policy](TRADEMARK.md) covers the original project’s name and assets.
+Yamare builds on the work of T3 Tools, Inc. and the [T3 Code contributors](https://github.com/pingdotgg/t3code/graphs/contributors). Its project sidebar, task grouping, compact composer and migration approach adapt code from [Up.computer](https://github.com/krl-gr/upcomputer) by Kirill Gurianov. See the [MIT license](LICENSE), [Up.computer notice](third-party-licenses/upcomputer.txt) and [upstream trademark policy](TRADEMARK.md).
