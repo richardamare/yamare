@@ -4,6 +4,7 @@ set -euo pipefail
 tests=(
   apps/desktop/src/app/DesktopEnvironment.test.ts
   apps/desktop/src/app/DesktopUserData.test.ts
+  apps/desktop/src/app/DesktopConnectionCatalogStore.test.ts
   apps/desktop/src/updates/
   apps/server/src/telemetry/AnalyticsService.test.ts
   apps/server/src/triage/

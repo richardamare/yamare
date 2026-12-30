@@ -19,6 +19,7 @@ const STEP_TIMEOUT_MS = 60_000;
 const { values } = NodeUtil.parseArgs({
   options: {
     executable: { type: "string" },
+    "no-sandbox": { type: "boolean", default: false },
     empty: { type: "boolean", default: false },
     projects: { type: "boolean", default: false },
     // An unpackaged app directory for a plain Electron executable, as PR CI runs it.
@@ -82,13 +83,13 @@ try {
     [
       ...(values.app ? [NodePath.resolve(values.app)] : []),
       // Linux CI runners do not allow the Chromium sandbox's user namespaces.
-      "--no-sandbox",
+      ...(values["no-sandbox"] ? ["--no-sandbox"] : []),
       "--remote-debugging-port=0",
     ],
     {
       stdio: ["ignore", "inherit", "pipe"],
-      // HOME stays real: on macOS a fake HOME has no login keychain, and safeStorage blocks the
-      // main process on a keychain dialog. The smoke flag keeps Electron in the temporary home.
+      // Keep the OS account intact. The smoke flag redirects the app and Electron state
+      // to the temporary home. A local profile needs no Keychain access.
       env: {
         ...process.env,
         XDG_CONFIG_HOME: NodePath.join(home, ".config"),

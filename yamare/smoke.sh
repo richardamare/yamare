@@ -30,7 +30,7 @@ case "${1:?expected mac, linux or win}" in
     images=("$PWD"/release/*.AppImage)
     chmod +x "${images[0]}"
     (cd "$tmp" && "${images[0]}" --appimage-extract >/dev/null)
-    xvfb-run -a "${check[@]}" --executable "$tmp/squashfs-root/yamare" ;;
+    xvfb-run -a "${check[@]}" --no-sandbox --executable "$tmp/squashfs-root/yamare" ;;
   win)
     # The disposable runner is the only place we silently run an installer.
     test "${GITHUB_ACTIONS:-}" = true
