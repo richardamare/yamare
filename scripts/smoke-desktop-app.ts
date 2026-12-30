@@ -20,6 +20,7 @@ const STEP_TIMEOUT_MS = 60_000;
 const { values } = NodeUtil.parseArgs({
   options: {
     executable: { type: "string" },
+    empty: { type: "boolean", default: false },
     // An unpackaged app directory for a plain Electron executable, as PR CI runs it.
     app: { type: "string" },
     "artifacts-dir": { type: "string" },
@@ -35,7 +36,8 @@ const artifactsDir = NodePath.resolve(values["artifacts-dir"] ?? "desktop-launch
 const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-desktop-launch-"));
 const t3Home = NodePath.join(home, "t3");
 NodeFS.mkdirSync(NodePath.join(t3Home, "userdata"), { recursive: true });
-NodeFS.copyFileSync(FIXTURE_DB, NodePath.join(t3Home, "userdata/statev2.sqlite"));
+if (!values.empty)
+  NodeFS.copyFileSync(FIXTURE_DB, NodePath.join(t3Home, "userdata/statev2.sqlite"));
 
 // Packaged builds turn off Electron's Node inspector fuse, so Playwright's `_electron.launch`
 // (which attaches through `--inspect`) never connects. Chromium's DevTools port still works.
@@ -110,12 +112,23 @@ try {
     step = "checking the desktop identity";
     const brand = await page.evaluate("window.desktopBridge.getAppBranding().baseName");
     if (brand !== "Yamare") throw new Error("Unexpected desktop branding");
-    step = `finding "${THREAD_TITLE}" in the sidebar`;
-    const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
-    await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
-    step = "opening the thread";
-    await thread.click();
-    await page.getByText(THREAD_MESSAGE).waitFor({ timeout: STEP_TIMEOUT_MS });
+    if (values.empty) {
+      step = "opening an empty Yamare profile";
+      await page
+        .locator('[role="main"] h1, [data-sidebar="sidebar"], [data-yamare-welcome]')
+        .first()
+        .waitFor({ timeout: STEP_TIMEOUT_MS });
+      if ((await page.locator("li[data-thread-item]").count()) !== 0) {
+        throw new Error("An empty Yamare profile unexpectedly contains threads");
+      }
+    } else {
+      step = `finding "${THREAD_TITLE}" in the sidebar`;
+      const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
+      await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
+      step = "opening the thread";
+      await thread.click();
+      await page.getByText(THREAD_MESSAGE).waitFor({ timeout: STEP_TIMEOUT_MS });
+    }
     if (process.env.YAMARE_CAPTURE_SMOKE === "1") {
       NodeFS.mkdirSync(artifactsDir, { recursive: true });
       await page.screenshot({ path: NodePath.join(artifactsDir, "window.png"), timeout: 10_000 });
@@ -129,7 +142,11 @@ try {
     }
     throw error;
   }
-  console.log("Desktop launch check passed: the app opened and showed the seeded thread.");
+  console.log(
+    values.empty
+      ? "Yamare opened a fresh desktop profile."
+      : "Yamare opened the synthetic test thread.",
+  );
 } catch (error) {
   console.error(`Desktop launch check failed while ${step}.`);
   console.error(error instanceof Error ? error.message : error);
