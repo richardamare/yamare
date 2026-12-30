@@ -144,9 +144,10 @@ export function WorkerEditor({
   const target = worker?.threadId ?? from?.threadId ?? null;
   const targetShell = useThreadShell(target ? scopeThreadRef(project.environmentId, target) : null);
   const following = !!target && !review;
-  const [title, setTitle] = useState(() =>
-    (from?.title ?? worker?.title ?? "").slice(0, titleLimit),
-  );
+  const [title, setTitle] = useState(() => {
+    const task = from?.title ?? worker?.title ?? "";
+    return (review ? gt`Review · ${{ task }}` : task).slice(0, titleLimit);
+  });
   // Existing notes stay personal when continuing a worker or asking a separate reviewer.
   const [description, setDescription] = useState(() => (target ? "" : (from?.description ?? "")));
   const [isolated, setIsolated] = useState(false);
@@ -320,5 +321,55 @@ export function HandoffEditor(props: EditorProps) {
       notice={delivery.notice}
       send={(brief) => void delivery.run(() => delivery.send(() => brief))}
     />
+  );
+}
+
+export function CheckInEditor({ brief, ...props }: EditorProps & { brief: string }) {
+  const gt = useGT();
+  const delivery = useCoordinatorSend(props, props.space);
+  const [message, setMessage] = useState(brief);
+  const tooLong = message.length > 24_000;
+  return (
+    <div className="space-y-4 p-2">
+      <TaskHeading
+        title={gt`Check in with the coordinator`}
+        busy={delivery.busy}
+        close={props.close}
+      />
+      <p className="text-sm text-muted-foreground">
+        <T>
+          Review the snapshot of matching workers. The coordinator will be asked for a status
+          report. Your personal notes stay private.
+        </T>
+      </p>
+      <label className="grid gap-1.5 text-sm font-medium">
+        <T>Check-in message</T>
+        <Textarea
+          aria-label={gt`Check-in message`}
+          value={message}
+          rows={13}
+          disabled={delivery.busy}
+          onChange={(event) => setMessage(event.target.value)}
+        />
+      </label>
+      {tooLong && (
+        <p role="alert" className="text-sm text-destructive">
+          <T>Shorten the message or filter the worker list before checking in.</T>
+        </p>
+      )}
+      {delivery.notice}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="outline" disabled={delivery.busy} onClick={props.close}>
+          <T>Cancel</T>
+        </Button>
+        <Button
+          size="sm"
+          disabled={delivery.disabled || tooLong || !message.trim()}
+          onClick={() => void delivery.run(() => delivery.send(() => message.trim()))}
+        >
+          {delivery.busy ? gt`Working…` : gt`Request status`}
+        </Button>
+      </div>
+    </div>
   );
 }

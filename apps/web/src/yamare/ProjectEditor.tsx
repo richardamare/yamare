@@ -108,10 +108,15 @@ export function ProjectEditor({
     };
     let id = content.coordinatorThreadId;
     if (creating && model.selection) {
+      const firstTitle = gt`Coordinator · ${{ project: title }}`;
+      const used = new Set(threads.map((thread) => thread.title));
+      let conversation = firstTitle;
+      for (let index = 2; used.has(conversation); index++)
+        conversation = `${firstTitle} (${index})`;
       id = await actions.createConversation(
         base,
         "coordinator",
-        gt`Coordinator · ${{ project: title }}`,
+        conversation,
         model.selection,
         (threadId) => ({ ...content, coordinatorThreadId: threadId }),
       );

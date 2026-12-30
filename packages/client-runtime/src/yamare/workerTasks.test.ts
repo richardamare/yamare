@@ -10,9 +10,25 @@ import {
   taskBrief,
   updateTask,
   workerStatus,
+  workerCheckIn,
 } from "./workerTasks.ts";
 
 describe("worker tasks", () => {
+  it("requests a status review from links without sharing worker prompts or results", () => {
+    const row = {
+      threadId: ThreadId.make("worker-a"),
+      title: "Verify evidence",
+      status: "Needs You" as const,
+      description: "PRIVATE note",
+      result: "PRIVATE finding",
+    };
+    const brief = workerCheckIn([row], EnvironmentId.make("here"));
+    expect(brief).toContain("[Needs You]");
+    expect(brief).toContain("Verify evidence");
+    expect(brief).toContain("here/worker-a");
+    expect(brief).toContain("Only report");
+    expect(brief).not.toContain("PRIVATE");
+  });
   it.each([
     ["pending", false, false, "Queued"],
     ["waiting", true, false, "Needs You"],

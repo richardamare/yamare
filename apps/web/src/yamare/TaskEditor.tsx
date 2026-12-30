@@ -27,7 +27,7 @@ import { useStatusLabels } from "./TaskList";
 import { useProjectActions } from "./projectSpace";
 import { useWorkspaceAction } from "./useWorkspaceAction";
 import { TaskHeading } from "./TaskHeading";
-import { HandoffEditor, WorkerEditor } from "./TaskSend";
+import { CheckInEditor, HandoffEditor, WorkerEditor } from "./TaskSend";
 
 export type TaskIntent =
   | { kind: "mine"; task?: ProjectSpaceTask; checkpoint?: WorkerTask }
@@ -38,7 +38,8 @@ export type TaskIntent =
       review?: boolean;
       saved?: ProjectSpace;
     }
-  | { kind: "handoff" };
+  | { kind: "handoff" }
+  | { kind: "checkin"; brief: string };
 
 export interface EditorProps {
   project: ScopedProjectRef;
@@ -56,6 +57,7 @@ export function TaskEditor({
   intent: TaskIntent;
   edit: (intent: TaskIntent) => void;
 }) {
+  if (intent.kind === "checkin") return <CheckInEditor {...props} brief={intent.brief} />;
   if (intent.kind === "handoff") return <HandoffEditor {...props} />;
   if (intent.kind === "workers") return <WorkerEditor {...props} intent={intent} />;
   return <PersonalEditor {...props} intent={intent} edit={edit} />;

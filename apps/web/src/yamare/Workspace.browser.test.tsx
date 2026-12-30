@@ -106,3 +106,51 @@ it("reuses incomplete launches only for the same project, revision, role and sel
   expect(done.threadId).not.toBe(a.threadId);
   done.finish();
 });
+
+it("searches completed evidence and scopes an action to the matching rows", async () => {
+  let selected: readonly string[] = [];
+  await using _screen = await render(
+    <TaskList
+      projectName="Site"
+      tasks={[
+        {
+          ...task("one", "Launch", ""),
+          status: "Done",
+          review: { text: "Passed on Safari", partial: false, recordedAt: date },
+        },
+        { ...task("two", "Choose region", "Waiting"), status: "Needs You" },
+      ]}
+      onEdit={() => {}}
+      renderDetails={() => null}
+      renderActions={(matching) => (
+        <button
+          type="button"
+          onClick={() => {
+            selected = matching.map((row) => row.id);
+          }}
+        >
+          Capture
+        </button>
+      )}
+    />,
+    { router: false },
+  );
+  await userEvent.click(button("Filter tasks"));
+  const find = page.getByRole("searchbox", { name: "Find tasks" });
+  await userEvent.fill(find, "safari");
+  await expect.element(button(/Launch/)).toBeVisible();
+  await expect.element(button(/Choose region/)).not.toBeInTheDocument();
+  await userEvent.click(button("Capture"));
+  expect(selected).toEqual(["one"]);
+  await userEvent.fill(find, "");
+  await userEvent.selectOptions(
+    page.getByRole("combobox", { name: "Filter by status" }),
+    "Needs You",
+  );
+  await userEvent.click(button("Capture"));
+  expect(selected).toEqual(["two"]);
+  await userEvent.click(button("Clear filters"));
+  await expect.element(button(/Launch/)).not.toBeInTheDocument();
+  await userEvent.click(button("Capture"));
+  expect(selected).toEqual(["one", "two"]);
+});

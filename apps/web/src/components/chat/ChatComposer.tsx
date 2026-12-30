@@ -1,4 +1,4 @@
-import { createStore } from "zustand";
+import { createStore, useStore } from "zustand";
 import { copySnapshot } from "./copySnapshot";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -174,6 +174,13 @@ import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useComposerMenuItems } from "./useComposerMenuItems";
+import {
+  compactComposerClass,
+  isComposerCompact,
+  useCompactComposerActionsWidth,
+  useCompactPromptReachesFade,
+  useIsCompactComposerChat,
+} from "~/yamare/compactComposer";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
 import {
   type QueuedAttachmentContextBinding,
@@ -325,7 +332,14 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 
-import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  BuildingIcon,
+  PlayIcon,
+  ReplyIcon,
+  Settings2Icon,
+  ChevronsDownIcon,
+} from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
@@ -3485,6 +3499,35 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const hasBlockingComposerTopDrawer = pendingUserInputs.length > 0;
   const composerControlsCollapsed = isComposerCollapsedMobile;
+  const isProjectChat = useIsCompactComposerChat(environmentId, activeThreadId);
+  const [hasLongPrompt, observeLongPrompt] = useCompactPromptReachesFade();
+  const [expandedDraft, setExpandedDraft] = useState<string | null>(null);
+  const [projectActions, setProjectActions] = useState<HTMLDivElement | null>(null);
+  const modelMenuOpen = useStore(modelPickerOpen);
+  const canCompact = isProjectChat && !isMobileViewport && !hiddenThread;
+  const showControls = expandedDraft === composerDraftTargetKey;
+  const compact = isComposerCompact({
+    isBotChat: isProjectChat,
+    enabled: canCompact,
+    hasMultilinePrompt,
+    hasLongPrompt,
+    hasAttachments: composerContextRecords.size > 0 || pendingSnapShotIds.length > 0,
+    hasPendingRequest: showComposerTopDrawer || pendingApprovals.length > 0 || keys.length > 0,
+    hasExpandedChrome:
+      showControls ||
+      modelMenuOpen ||
+      composerMenuOpen ||
+      isStashMenuOpen ||
+      isDragOverComposer ||
+      speechInput.state.phase !== "idle" ||
+      speechDownload !== null ||
+      speechInput.setup.open ||
+      composerSubmissionError !== null ||
+      providerInputSubmissionError !== null ||
+      showProviderUnavailable ||
+      projectSelectionRequired,
+  });
+  useCompactComposerActionsWidth(projectActions, compact);
   // The collapsed mobile web composer keeps a second controls row inside the card.
   const showInlineRestingControls = isComposerCollapsedMobile;
   const composerControlsHidden = showInlineRestingControls && !restingControlsVisible;
@@ -5112,6 +5155,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     <form
       ref={composerFormRef}
       onSubmit={submitComposerStable}
+      onPointerDownCapture={(event) => {
+        if (!compact || !(event.target instanceof Element)) return;
+        if (!event.target.closest('[data-chat-composer-surface="true"]')) return;
+        if (
+          event.target.closest(
+            'button, a, input, select, [role="button"], [role="menuitem"], [data-testid="composer-editor"]',
+          )
+        )
+          return;
+        event.preventDefault();
+        scheduleComposerFocus();
+      }}
       onKeyDown={(event) => {
         if (
           event.key === "Escape" &&
@@ -5234,10 +5289,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <div
             ref={composerSurfaceRef}
             data-chat-composer-surface="true"
+            data-yamare-compact={compact || undefined}
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
               "rounded-2xl transition-[background-color] duration-200",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
+              compact && "relative rounded-full",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
               composerProviderState.composerSurfaceClassName,
@@ -5331,15 +5388,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               ref={(node) => {
                 setComposerMenuAnchor(node);
                 const stopObserving = observeWrappedPrompt(node);
+                const stopFitting = canCompact ? observeLongPrompt(node) : undefined;
                 return () => {
                   setComposerMenuAnchor(null);
                   stopObserving?.();
+                  stopFitting?.();
                 };
               }}
               data-chat-composer-body="true"
               className={cn(
                 "relative px-4 pb-2",
                 "pt-3.5 sm:pt-4",
+                compactComposerClass("body", compact),
                 isComposerCollapsedMobile && "hidden",
               )}
             >
@@ -5411,6 +5471,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 className={cn(
                   "relative transition-opacity duration-150",
                   composerSendHeld && "opacity-65",
+                  compactComposerClass("prompt", compact),
                 )}
               >
                 {previewFile && !speechInput.freezesEditor ? (
@@ -5449,7 +5510,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
                     importContextFragment={importContextFragmentStable}
                     skills={selectedProviderSkills}
-                    className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
+                    className={cn(
+                      showMobilePendingAnswerActions && "max-sm:pb-12",
+                      compactComposerClass("editor", compact),
+                    )}
+                    placeholderClassName={cn(compactComposerClass("hintClassName", compact))}
                     onChange={onPromptChangeStable}
                     onCommandKeyDown={onComposerCommandKeyStable}
                     onPageScrollKeyDown={onPageScrollKeyDown}
@@ -5565,8 +5630,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !speechInput.setup.open ? null : (
               <div
                 data-chat-composer-footer="true"
+                data-composer-footer-compact={compact || undefined}
                 className={cn(
                   "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
+                  compact &&
+                    "pointer-events-none absolute inset-0 justify-between pb-0 [&>div]:pointer-events-auto",
                   pendingUserInputs.length > 0 && "pt-2",
                   showMobilePendingAnswerActions &&
                     keys.length === 0 &&
@@ -5588,18 +5656,46 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   </Button>
                 ) : null}
                 <div
+                  ref={canCompact ? setProjectActions : undefined}
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"
                   data-chat-composer-primary-actions-compact={
                     isComposerPrimaryActionsCompact ? "true" : "false"
                   }
-                  className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
+                  className={cn(
+                    "relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2",
+                    compact && "ms-auto flex-none gap-1",
+                  )}
                 >
+                  {canCompact && (compact || showControls) && (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost-muted"
+                      aria-expanded={showControls}
+                      aria-label={
+                        showControls
+                          ? gt`Collapse composer controls`
+                          : gt`Show model and permissions`
+                      }
+                      title={
+                        showControls
+                          ? gt`Collapse composer controls`
+                          : gt`Show model and permissions`
+                      }
+                      onClick={() => setExpandedDraft(showControls ? null : composerDraftTargetKey)}
+                    >
+                      {showControls ? <ChevronsDownIcon /> : <Settings2Icon />}
+                    </Button>
+                  )}
                   <div
                     ref={attachExpandedComposerControls}
                     data-chat-composer-controls="footer"
                     data-chat-composer-footer-controls="true"
-                    className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
+                    className={cn(
+                      "relative flex min-w-0 flex-1 items-center justify-end gap-0.5",
+                      compact && "hidden",
+                    )}
                   >
                     {composerControls}
                   </div>

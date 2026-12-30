@@ -1,4 +1,8 @@
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedProjectKey,
+  scopeProjectRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
@@ -16,6 +20,7 @@ import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import { SidebarProjectRow } from "./SidebarProjectRow";
 import { SidebarSectionHeader, SidebarSectionHeaderAction } from "./SidebarSectionHeader";
+import { useCompactComposerChat } from "./compactComposer";
 import { useProjectActions, useProjectSpace } from "./projectSpace";
 import { SIDEBAR_ACTION_BUTTON } from "./sidebarMetrics";
 import { selectWorkspace, showTaskDock, showWorkspaceDialog, useWorkspace } from "./workspace";
@@ -221,6 +226,14 @@ function Bots({
   const gt = useGT();
   const [expanded, setExpanded] = useState(true);
   const { data: space, error, refresh } = useProjectSpace(project);
+  useCompactComposerChat(
+    route &&
+      route.environmentId === project.environmentId &&
+      (route.threadId === space?.coordinatorThreadId ||
+        space?.assistants.some((role) => role.threadId === route.threadId))
+      ? scopedThreadKey(route)
+      : null,
+  );
   const actions = useProjectActions(project.environmentId);
   const edit = (assistant?: ThreadId) => {
     closeMobile();
