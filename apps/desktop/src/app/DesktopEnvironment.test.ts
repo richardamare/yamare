@@ -99,6 +99,23 @@ describe("DesktopEnvironment", () => {
     }),
   );
 
+  it.effect("isolates the packaged launch check and refuses an inherited T3 home", () =>
+    Effect.gen(function* () {
+      const flags = { YAMARE_SMOKE_TEST: "true", T3CODE_DISABLE_AUTO_UPDATE: "true" };
+      const isolated = yield* makeEnvironment(
+        { isPackaged: true },
+        { ...flags, T3CODE_HOME: "/tmp/example" },
+      );
+      assert.equal(isolated.appDataDirectory, "/tmp/example/electron");
+      const inherited = yield* makeEnvironment(
+        { isPackaged: true },
+        { ...flags, T3CODE_HOME: "/Users/alice/.t3" },
+      );
+      assert.equal(inherited.baseDir, "/Users/alice/.yamare");
+      assert.equal(inherited.appDataDirectory, "/Users/alice/Library/Application Support");
+    }),
+  );
+
   it.effect("ignores a relative XDG_CONFIG_HOME", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment(

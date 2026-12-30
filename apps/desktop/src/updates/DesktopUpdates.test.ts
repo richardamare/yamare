@@ -53,7 +53,7 @@ describe("DesktopUpdates", () => {
 
       const listed = yield* linuxState({
         packageType: "deb\n",
-        dpkgFileList: "/usr/share/doc/t3code\n/opt/T3 Code/t3code\n",
+        dpkgFileList: "/usr/share/doc/yamare\n/opt/Yamare/yamare\n",
       });
       assert.equal(listed.state.status, "idle");
       assert.isTrue(listed.canInstallUpdates);
@@ -64,7 +64,7 @@ describe("DesktopUpdates", () => {
 
       const repackaged = yield* linuxState({
         packageType: "deb\n",
-        dpkgFileList: "/opt/T3 Code (Nightly)/t3code\n",
+        dpkgFileList: "/opt/Yamare (Nightly)/yamare\n",
       });
       assert.equal(repackaged.state.status, "disabled");
       assert.isFalse(repackaged.canInstallUpdates);
@@ -241,6 +241,40 @@ describe("DesktopUpdates", () => {
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
+
+  it.effect.each([
+    ["richardamare", "yamare", false, 1],
+    ["richardamare", "yamare", true, 0],
+    ["pingdotgg", "t3code", false, 0],
+  ] as const)(
+    "stages %s/%s on a Mac laptop without quitting (metered=%s)",
+    ([owner, repo, metered, count]) => {
+      let staged = 0;
+      const harness = makeHarness({
+        platform: "darwin",
+        alwaysOn: false,
+        metered,
+        env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+        appUpdateYml: `provider: github\nowner: ${owner}\nrepo: ${repo}\n`,
+        checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.4" })),
+        downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.4" })),
+        prepareInstall: Effect.sync(() => {
+          staged += 1;
+        }),
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* TestClock.adjust("15 seconds");
+          assert.equal(harness.checkCount(), 1);
+          assert.equal(harness.downloadCount(), count);
+          assert.equal(staged, count);
+          assert.deepEqual(harness.installSteps, []);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
 
   it.effect.each([
     ["on a metered network", { metered: true }],
@@ -850,7 +884,7 @@ describe("DesktopUpdates", () => {
   // regression: #20103 Squirrel.Mac renamed the app on a channel switch and could not relaunch it
   it.effect("keeps the installed macOS app name when installing an update", () => {
     const harness = makeHarness();
-    const statePath = `/tmp/t3-desktop-updates-home-${process.pid}/Library/Caches/com.t3tools.t3code.ShipIt/ShipItState.plist`;
+    const statePath = `/tmp/t3-desktop-updates-home-${process.pid}/Library/Caches/io.github.richardamare.yamare.ShipIt/ShipItState.plist`;
     const staged = {
       targetBundleURL: "file:///Applications/T3%20Code%20(Nightly).app/",
       launchAfterInstallation: false,

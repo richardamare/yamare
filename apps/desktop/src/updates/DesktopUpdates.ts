@@ -1,3 +1,4 @@
+import { YAMARE } from "@t3tools/shared/yamare";
 import {
   DESKTOP_UPDATE_RESTART_MARKER_FILE,
   DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
@@ -392,7 +393,7 @@ const dpkgOwnsExecutable = Effect.fn("desktop.updates.dpkgOwnsExecutable")(
 
     // Startup waits for this, and --search scans the files of every installed package.
     const packageFiles = yield* fileSystem
-      .readFileString("/var/lib/dpkg/info/t3code.list")
+      .readFileString("/var/lib/dpkg/info/yamare.list")
       .pipe(Effect.orElseSucceed(() => ""));
     const executableName = executable.slice(executable.lastIndexOf("/"));
     for (const file of packageFiles.split("\n")) {
@@ -555,8 +556,15 @@ export const make = Effect.gen(function* () {
 
   const officialFeed = Option.exists(
     appUpdateYmlConfig,
-    (feed) => feed.provider === "github" && feed.owner === "pingdotgg" && feed.repo === "t3code",
+    (feed) => feed.provider === "github" && `${feed.owner}/${feed.repo}` === YAMARE.repository,
   );
+  const stageOnMac =
+    officialFeed &&
+    environment.platform === "darwin" &&
+    environment.isPackaged &&
+    !mockUpdates &&
+    policy.feedUrl === undefined &&
+    policy.message === null;
   // AUR also unpacks AppImages. Leave system-owned copies to their package manager.
   const userId = yield* HostProcess.UserId;
   const manualInstall =
@@ -1368,7 +1376,7 @@ export const make = Effect.gen(function* () {
     const state = yield* Ref.get(updateStateRef);
     if (state.status !== "available" || state.availableVersion === previousInstallTarget) return;
     // The offer stays on screen, so the user can still download it by hand.
-    if (!(yield* alwaysOn.isAlwaysOn())) {
+    if (!stageOnMac && !(yield* alwaysOn.isAlwaysOn())) {
       yield* logUpdaterInfo("skipping background download on a machine that is not always on", {
         version: state.availableVersion,
       });
@@ -1622,6 +1630,18 @@ export const make = Effect.gen(function* () {
           yield* Ref.set(downloadedFileRef, Option.fromNullishOr(info.downloadedFile));
           yield* setState(reduceDesktopUpdateStateOnDownloadComplete(state, info.version));
           yield* logUpdaterInfo("update downloaded", { version: info.version });
+          if (stageOnMac && state.channel === "latest") {
+            // Squirrel applies the staged ZIP on the next launch. Reuse the same preparation
+            // as Restart now so the native updater only fetches the ZIP once.
+            yield* electronUpdater.prepareInstall.pipe(
+              Effect.catch((error) =>
+                logUpdaterWarning("could not prepare update for next launch", {
+                  version: info.version,
+                  cause: describeUpdateErrorCause(error.cause),
+                }),
+              ),
+            );
+          }
         }),
       ),
       Effect.catchCause((cause) => {
@@ -1742,6 +1762,7 @@ export const make = Effect.gen(function* () {
       yield* Ref.set(updaterConfiguredRef, true);
 
       yield* electronUpdater.setAutoDownload(false);
+      // Native staging is controlled by handleUpdateDownloaded after channel validation.
       yield* electronUpdater.setAutoInstallOnAppQuit(false);
       yield* applyAutoUpdaterChannel(settings.updateChannel);
       yield* electronUpdater.setDisableDifferentialDownload(

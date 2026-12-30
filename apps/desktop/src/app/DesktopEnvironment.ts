@@ -209,7 +209,11 @@ const make = Effect.fn("desktop.environment.make")(function* (
     appPath: input.appPath,
     resourcesPath,
     homeDirectory,
-    appDataDirectory,
+    // A packaged launch check must not write Chromium state to the user's real profile.
+    appDataDirectory:
+      config.smokeTest && config.disableAutoUpdate && Option.isSome(t3Home)
+        ? path.join(baseDir, "electron")
+        : appDataDirectory,
     userDataDirectoryOverride: isDevelopment
       ? Option.getOrUndefined(config.userDataDirectoryOverride)
       : undefined,

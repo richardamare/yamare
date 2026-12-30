@@ -85,12 +85,13 @@ try {
     {
       stdio: ["ignore", "inherit", "pipe"],
       // HOME stays real: on macOS a fake HOME has no login keychain, and safeStorage blocks the
-      // main process on a keychain dialog. macOS keeps its Electron profile in the runner's HOME.
+      // main process on a keychain dialog. The smoke flag keeps Electron in the temporary home.
       env: {
         ...process.env,
         XDG_CONFIG_HOME: NodePath.join(home, ".config"),
         XDG_DATA_HOME: NodePath.join(home, ".local/share"),
         T3CODE_HOME: t3Home,
+        YAMARE_SMOKE_TEST: "true",
         T3CODE_TELEMETRY_ENABLED: "false",
         T3CODE_DISABLE_AUTO_UPDATE: "true",
       },
@@ -106,12 +107,19 @@ try {
   const page =
     context.pages()[0] ?? (await context.waitForEvent("page", { timeout: STEP_TIMEOUT_MS }));
   try {
+    step = "checking the desktop identity";
+    const brand = await page.evaluate("window.desktopBridge.getAppBranding().baseName");
+    if (brand !== "Yamare") throw new Error("Unexpected desktop branding");
     step = `finding "${THREAD_TITLE}" in the sidebar`;
     const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
     await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
     step = "opening the thread";
     await thread.click();
     await page.getByText(THREAD_MESSAGE).waitFor({ timeout: STEP_TIMEOUT_MS });
+    if (process.env.YAMARE_CAPTURE_SMOKE === "1") {
+      NodeFS.mkdirSync(artifactsDir, { recursive: true });
+      await page.screenshot({ path: NodePath.join(artifactsDir, "window.png"), timeout: 10_000 });
+    }
   } catch (error) {
     try {
       NodeFS.mkdirSync(artifactsDir, { recursive: true });
