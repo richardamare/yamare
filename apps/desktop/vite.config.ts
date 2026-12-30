@@ -1,3 +1,4 @@
+import { yamareBrand } from "../../scripts/lib/yamare-brand.ts";
 import "vite-plus/test/config";
 import * as NodeOS from "node:os";
 
@@ -132,7 +133,7 @@ export default defineConfig({
       },
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
-      plugins: [rawAssets],
+      plugins: [rawAssets, yamareBrand()],
       clean: true,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
