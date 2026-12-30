@@ -31,6 +31,7 @@ import {
   pruneOnnxBindings,
   resolveFffNativeDependencies,
   STAGE_INSTALL_ARGS,
+  stageInstallEnvironment,
   wslRuntimeArchiveStem,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
@@ -205,6 +206,8 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     ChildProcess.make(install.command, install.args, {
       cwd: input.stageDir,
       shell: install.shell,
+      env: stageInstallEnvironment(yield* HostProcess.Environment),
+      extendEnv: false,
       stdout: "inherit",
       stderr: "inherit",
     }),
@@ -450,6 +453,7 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
       (entry) =>
         entry.endsWith(".node") ||
         entry.endsWith(".dylib") ||
+        /(?:^|[\\/])(?:cursorsandbox|rg)$/.test(entry) ||
         entry.endsWith("spawn-helper") ||
         entry.endsWith("t3-resource-monitor"),
     )
@@ -479,9 +483,9 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
     return;
   }
   // notarytool requires an archive; bare executables rely on online tickets because they cannot be stapled.
-  const notarizeZip = path.join(path.dirname(input.executablePath), ".notarize-t3.zip");
+  const notarizeZip = path.join(path.dirname(input.contentDir), ".notarize-t3.zip");
   yield* runCommand(
-    ChildProcess.make("ditto", ["-c", "-k", "--keepParent", input.executablePath, notarizeZip]),
+    ChildProcess.make("ditto", ["-c", "-k", "--keepParent", input.contentDir, notarizeZip]),
     "ditto (notarization zip)",
   );
   const submission = yield* notarytool(
@@ -820,6 +824,29 @@ const command = Command.make(
 ).pipe(
   Command.withDescription("Package the t3 single-executable into a per-platform archive."),
   Command.withSubcommands([
+    Command.make("sign-mac", { directory: Flag.String("directory") }, (input) =>
+      Effect.gen(function* () {
+        const { credentials } = yield* resolveNotaryCredentials();
+        if (Option.isNone(credentials)) {
+          return yield* new CliArchiveInputMissingError({
+            inputPath: "macOS signing credentials",
+            hint: "Signing a staged CLI requires a Developer ID identity and notarization key.",
+          });
+        }
+        const path = yield* Path.Path;
+        const contentDir = path.resolve(input.directory);
+        yield* signMacArchiveContents({
+          repoRoot: yield* RepoRoot,
+          contentDir,
+          executablePath: path.join(contentDir, "t3"),
+          notarySubmissionFile: Option.none(),
+        });
+      }).pipe(Effect.scoped),
+    ).pipe(
+      Command.withDescription(
+        "Sign and notarize an already staged Apple silicon CLI, without installing dependencies.",
+      ),
+    ),
     Command.make(
       "await-notarization",
       { submissionFile: Flag.String("submission-file") },

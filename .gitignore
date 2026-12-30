@@ -50,3 +50,5 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+/release-cli/
+/publish-mac/

@@ -210,6 +210,10 @@ function AboutVersionSection() {
     hasDesktopBridge && primaryPolicy?.limits?.updates?.allowNightly === false
       ? primaryPolicy.organization
       : undefined;
+  // Only show the track picker for an explicit policy or a way back from an existing nightly.
+  const showDesktopTrack =
+    hasDesktopBridge &&
+    (selectedUpdateChannel === "nightly" || primaryPolicy?.limits?.updates?.allowNightly === true);
   const selectedHostedAppChannel = hasDesktopBridge ? null : HOSTED_APP_CHANNEL;
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
@@ -353,7 +357,7 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
-      {hasDesktopBridge ? (
+      {showDesktopTrack ? (
         <SettingsRow
           {...setting("update-track")}
           description={

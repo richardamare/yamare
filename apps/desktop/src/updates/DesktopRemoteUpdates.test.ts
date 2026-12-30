@@ -18,7 +18,7 @@ import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopRemoteUpdates from "./DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
-import { makeHarness } from "./updatesTestHarness.ts";
+import { dualTrackPolicy, makeHarness } from "./updatesTestHarness.ts";
 
 // Updater runPromise handlers need real microtasks between test-runtime fiber yields.
 const settle = Effect.gen(function* () {
@@ -164,6 +164,7 @@ describe("DesktopRemoteUpdates", () => {
     "refreshes $cached behind a 1.2.5 fleet target without switching tracks",
     ({ current, cached, published }) => {
       const harness = makeHarness({
+        policy: dualTrackPolicy,
         appVersion: current,
         checkForUpdates: Effect.sync(() =>
           harness.emit("update-available", { version: published }),
@@ -236,7 +237,7 @@ describe("DesktopRemoteUpdates", () => {
 
   it.effect("switches to the requested track before preparing its release", () => {
     // In-memory settings keep the channel write off real disk I/O.
-    const harness = makeHarness({ beforeSetUpdateChannel: Effect.void });
+    const harness = makeHarness({ policy: dualTrackPolicy, beforeSetUpdateChannel: Effect.void });
 
     return runRemoteUpdatesTest(harness, ({ reports, requests }) =>
       Effect.gen(function* () {
@@ -267,7 +268,7 @@ describe("DesktopRemoteUpdates", () => {
   it.effect(
     "refuses a crossing whose feed has only an older build, and never offers it later",
     () => {
-      const harness = makeHarness({ beforeSetUpdateChannel: Effect.void });
+      const harness = makeHarness({ policy: dualTrackPolicy, beforeSetUpdateChannel: Effect.void });
 
       return runRemoteUpdatesTest(harness, ({ reports, requests }) =>
         Effect.gen(function* () {
@@ -359,7 +360,7 @@ describe("DesktopRemoteUpdates", () => {
   });
 
   it.effect("accepts a newer build than the checked release on the requested track", () => {
-    const harness = makeHarness({ beforeSetUpdateChannel: Effect.void });
+    const harness = makeHarness({ policy: dualTrackPolicy, beforeSetUpdateChannel: Effect.void });
 
     return runRemoteUpdatesTest(harness, ({ reports, requests }) =>
       Effect.gen(function* () {

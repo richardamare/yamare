@@ -32,6 +32,7 @@ import {
   resolveMergedStageDependencies,
   StagePackageMutationOutsideStageError,
   stageWindowsServerDist,
+  stageInstallEnvironment,
   stageWslRuntimeArchive,
   validateLinuxPackagedPayload,
   validateMacPackagedPayload,
@@ -54,6 +55,26 @@ import {
 } from "./update-release-package-versions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+
+it("keeps signing and publication credentials out of staged dependency installs", () => {
+  assert.deepStrictEqual(
+    stageInstallEnvironment({
+      PATH: "/bin",
+      HOME: "/temp",
+      pnpm_config_cache_dir: "/cache",
+      CSC_LINK: "certificate",
+      CSC_KEY_PASSWORD: "test",
+      APPLE_API_KEY: "key",
+      apple_api_issuer: "issuer",
+      APPLE_API_KEY_ID: "id",
+      T3CODE_CLI_MAC_SIGN_IDENTITY: "identity",
+      GITHUB_TOKEN: "actions",
+      GH_TOKEN: "github",
+      AZURE_CLIENT_SECRET: "secret",
+    }),
+    { PATH: "/bin", HOME: "/temp", pnpm_config_cache_dir: "/cache" },
+  );
+});
 
 // Keeps pnpm from auto-installing TypeScript, a types-only peer, into the app.
 
@@ -365,6 +386,13 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           hardenedRuntime: true,
           notarize: true,
         });
+        const mac = release.mac as Record<string, unknown>;
+        assert.match(String(mac.entitlements), /yamare[\\/]entitlements\.mac\.plist$/u);
+        assert.equal(mac.entitlementsInherit, mac.entitlements);
+        assert.notProperty(mac, "provisioningProfile");
+        assert.deepInclude(release.dmg as Record<string, unknown>, { sign: true });
+        assert.deepInclude(unsigned.dmg as Record<string, unknown>, { sign: false });
+        assert.notProperty(unsigned.mac as Record<string, unknown>, "entitlements");
         assert.isNull(preview.publish);
         assert.isNull(previewChannel.publish);
         assert.deepStrictEqual(release.publish, [

@@ -61,6 +61,9 @@ export interface UpdatesHarnessOptions {
   readonly appUpdateYml?: string;
 }
 
+/** A test feed carrying both channels for upstream track switching behavior. */
+export const dualTrackPolicy = { ...DesktopUpdatePolicy.unmanagedUpdatePolicy, allowNightly: true };
+
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let checkCount = 0;
   let quitAndInstallCount = 0;

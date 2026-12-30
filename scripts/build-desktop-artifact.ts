@@ -1016,6 +1016,18 @@ interface StagePackageJson {
 }
 
 export const STAGE_INSTALL_ARGS = ["install", "--prod"] as const;
+
+/** Dependency lifecycle scripts never need the signing or publishing credentials. */
+export function stageInstallEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(env).filter(
+      ([key]) =>
+        !/^(?:CSC_|APPLE_|AZURE_|WIN_CSC_|GH_TOKEN$|GITHUB_TOKEN$|T3CODE_CLI_MAC_SIGN_IDENTITY$)/i.test(
+          key,
+        ),
+    ),
+  );
+}
 export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
 export const DESKTOP_FILE_EXCLUSIONS = [
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
@@ -3051,6 +3063,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const repoRoot = yield* RepoRoot;
     buildConfig.afterPack = path.join(repoRoot, "scripts/macos-after-pack.ts");
     buildConfig.forceCodeSigning = signed;
+    const yamareEntitlements = path.join(repoRoot, "yamare", "entitlements.mac.plist");
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
@@ -3115,6 +3128,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         ? {
             sign: path.join(repoRoot, "scripts/sign-macos.ts"),
             hardenedRuntime: true,
+            entitlements: yamareEntitlements,
+            entitlementsInherit: yamareEntitlements,
             notarize: true,
           }
         : { notarize: false }),
@@ -3129,6 +3144,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 
   if (platform === "mac" && target === "dmg") {
     buildConfig.dmg = {
+      sign: signed,
       // Finder caches DMG backgrounds by volume name; give each installer its own.
       title: `${resolveDesktopProductName(version)} ${version} Installer`,
       background: `dmg/dmg-background-${updateChannel}.png`,
@@ -3542,6 +3558,8 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     ChildProcess.make(installCommand.command, installCommand.args, {
       cwd: serverStageDir,
       shell: installCommand.shell,
+      env: stageInstallEnvironment(yield* HostProcess.Environment),
+      extendEnv: false,
     }),
     { label: "vp install --prod (server sidecar)", verbose: input.verbose },
   );
@@ -4477,6 +4495,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     ChildProcess.make(installCommand.command, installCommand.args, {
       cwd: stageAppDir,
       shell: installCommand.shell,
+      env: stageInstallEnvironment(yield* HostProcess.Environment),
+      extendEnv: false,
     }),
     { label: "vp install --prod", verbose: options.verbose },
   );

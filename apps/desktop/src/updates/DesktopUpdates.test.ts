@@ -20,7 +20,12 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
-import { flushCallbacks, makeHarness, type UpdatesHarnessOptions } from "./updatesTestHarness.ts";
+import {
+  dualTrackPolicy,
+  flushCallbacks,
+  makeHarness,
+  type UpdatesHarnessOptions,
+} from "./updatesTestHarness.ts";
 
 const encodeUpdateState = Schema.encodeEffect(DesktopUpdateStateSchema);
 
@@ -79,6 +84,7 @@ describe("DesktopUpdates", () => {
     const harness = makeHarness({
       platform: "linux",
       extractedAppImage: true,
+      policy: dualTrackPolicy,
       beforeSetUpdateChannel: Effect.void,
     });
     return Effect.scoped(
@@ -1006,8 +1012,21 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("persists channel changes through the settings service", () => {
+  it.effect("keeps the public Yamare feed on stable updates", () => {
     const harness = makeHarness();
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        const error = yield* updates.setChannel("nightly").pipe(Effect.flip);
+        assert.equal(error._tag, "DesktopUpdateChannelManagedError");
+        assert.equal((yield* updates.getState).channel, "latest");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("persists channel changes through the settings service", () => {
+    const harness = makeHarness({ policy: dualTrackPolicy });
 
     return Effect.scoped(
       Effect.gen(function* () {
@@ -1026,7 +1045,7 @@ describe("DesktopUpdates", () => {
   });
 
   it.effect("offers older releases only to checks that leave the running build's track", () => {
-    const harness = makeHarness({ beforeSetUpdateChannel: Effect.void });
+    const harness = makeHarness({ policy: dualTrackPolicy, beforeSetUpdateChannel: Effect.void });
 
     return Effect.scoped(
       Effect.gen(function* () {
@@ -1046,6 +1065,7 @@ describe("DesktopUpdates", () => {
 
   it.effect("offers nothing below a track switch's checked release", () => {
     const harness = makeHarness({
+      policy: dualTrackPolicy,
       appVersion: "1.2.4-nightly.20261027.1",
       beforeSetUpdateChannel: Effect.void,
     });
@@ -1072,6 +1092,7 @@ describe("DesktopUpdates", () => {
 
   it.effect("keeps a track switch's older release offered through later polls", () => {
     const harness = makeHarness({
+      policy: dualTrackPolicy,
       appVersion: "1.2.4-nightly.20261027.1",
       alwaysOn: false,
       beforeSetUpdateChannel: Effect.void,
@@ -1103,7 +1124,7 @@ describe("DesktopUpdates", () => {
 
   it.effect("keeps a saved Nightly track across a restart without crossing on its own", () => {
     // A Stable build whose switch to Nightly was refused before the app quit; its floor is gone.
-    const harness = makeHarness({ savedChannel: "nightly" });
+    const harness = makeHarness({ savedChannel: "nightly", policy: dualTrackPolicy });
 
     return Effect.scoped(
       Effect.gen(function* () {

@@ -32,7 +32,8 @@ export class DesktopUpdatePolicy extends Context.Service<DesktopUpdatePolicy, Up
 export const unmanagedUpdatePolicy: UpdatePolicy = {
   mode: "auto",
   feedUrl: undefined,
-  allowNightly: true,
+  // The upstream source pin is independent of the single public Yamare release channel.
+  allowNightly: false,
   message: null,
 };
 
@@ -42,7 +43,7 @@ function resolveUpdatePolicy(document: ManagedPolicyDocument | undefined): Updat
   return {
     mode: updates.mode,
     feedUrl: updates.feedUrl,
-    allowNightly: updates.allowNightly ?? true,
+    allowNightly: !!updates.feedUrl && updates.allowNightly !== false,
     message: managedUpdatesMessage(document.organization),
   };
 }
@@ -76,7 +77,7 @@ const make = Effect.gen(function* () {
             mode: "off",
             feedUrl: undefined,
             allowNightly: false,
-            message: `Updates are off because T3 Code cannot use the managed policy at ${error.path}. Contact your administrator.`,
+            message: `Updates are off because Yamare cannot use the managed policy at ${error.path}. Contact your administrator.`,
           }),
         ),
     }),
