@@ -17,6 +17,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import {
   generatedWindowsShimTarget,
   isVersionExecutable,
+  privateCliBinDir,
   readPosixLauncherTarget,
   recordPinnedRuntimeLauncher,
   writePosixLauncher,
@@ -73,7 +74,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   }
   // Absolute, so the PATH hint never adds a folder that changes with the working directory.
   const binDir = path.resolve(
-    environment.T3CODE_INSTALL_BIN_DIR?.trim() || path.join(home, ".yamare", "bin"),
+    environment.T3CODE_INSTALL_BIN_DIR?.trim() || privateCliBinDir(path, home),
   );
   const name = windows ? "t3.cmd" : "t3";
   const link = path.join(binDir, name);
@@ -183,7 +184,7 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
     ),
   );
 
-  // resolve() drops trailing separators, so `~/.local/bin/` on PATH still matches.
+  // resolve() drops trailing separators, so `~/.yamare/bin/` on PATH still matches.
   const normalize = (value: string) =>
     windows ? path.resolve(value).toLowerCase() : path.resolve(value);
   const same = (entry: string) => entry !== "" && normalize(entry) === normalize(binDir);

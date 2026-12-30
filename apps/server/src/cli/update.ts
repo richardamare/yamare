@@ -41,6 +41,7 @@ import {
   PinnedRuntimeInstallError,
   PinnedRuntimePreflightBlockedError,
   pinnedRuntimeVersionsDir,
+  privateCliBinDir,
   prunePinnedRuntimes,
   recordPinnedRuntimeLauncher,
   resolveLauncherPath,
@@ -317,6 +318,7 @@ const findWindowsShims = Effect.fn("cli.update.find_windows_shims")(function* (
   const candidates = [
     ...(environment["T3CODE_INSTALL_BIN_DIR"] ? [environment["T3CODE_INSTALL_BIN_DIR"]] : []),
     ...(environment["PATH"] ?? environment["Path"] ?? "").split(";"),
+    privateCliBinDir(path, yield* HostProcess.HomeDirectory),
   ]
     .filter((entry) => entry.trim().length > 0)
     .map((directory) => ({

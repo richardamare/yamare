@@ -34,6 +34,7 @@ import * as HttpObservability from "@t3tools/shared/httpObservability";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
+import { YAMARE } from "@t3tools/shared/yamare";
 import {
   compareExactServiceVersions,
   isExactServiceVersion,
@@ -70,6 +71,11 @@ export function pinnedRuntimeCommand(paths: PinnedRuntimePaths): {
 
 export function pinnedRuntimeVersionsDir(path: Path.Path, baseDir: string): string {
   return path.join(baseDir, PINNED_RUNTIME_DIR, "versions");
+}
+
+/** Install, update, pruning and removal must agree even when the private bin is off PATH. */
+export function privateCliBinDir(path: Path.Path, home: string): string {
+  return path.join(home, YAMARE.home, "bin");
 }
 
 export function pinnedRuntimePaths(
@@ -920,7 +926,7 @@ export const findPosixLaunchers = Effect.fn("cloud.pinned_runtime.find_posix_lau
       ),
       path.join(
         environment["T3CODE_INSTALL_BIN_DIR"] ||
-          path.join(yield* HostProcess.HomeDirectory, ".local", "bin"),
+          privateCliBinDir(path, yield* HostProcess.HomeDirectory),
         "t3",
       ),
       ...recorded.split(/\r?\n/),
@@ -981,7 +987,7 @@ const shellLauncherTargets = Effect.fn("cloud.pinned_runtime.shell_launcher_targ
     .split(/\r?\n/)
     .filter((launcher) => launcher.trim().length > 0);
   const found = [
-    environment["T3CODE_INSTALL_BIN_DIR"] || path.join(home, ".local", "bin"),
+    environment["T3CODE_INSTALL_BIN_DIR"] || privateCliBinDir(path, home),
     ...(environment["PATH"] ?? environment["Path"] ?? "").split(platform === "win32" ? ";" : ":"),
   ]
     .filter((directory) => path.isAbsolute(directory))

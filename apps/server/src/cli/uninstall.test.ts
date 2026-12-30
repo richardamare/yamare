@@ -101,26 +101,32 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
   );
 
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "removes a pre-recording install's command when run through npx",
+    "removes an unrecorded private launcher and its aliases while leaving another app intact",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-uninstall-cli-test-" });
-        const baseDir = path.join(home, ".t3");
+        const baseDir = path.join(home, ".yamare");
         const entry = (version: string) => path.join(baseDir, "runtime/versions", version, "t3");
         const installed = entry("0.1.0");
         for (const executable of [installed, entry(packageJson.version)]) {
           yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
           yield* fs.writeFileString(executable, "", { mode: 0o755 });
         }
-        const binDir = path.join(home, ".local/bin");
+        const binDir = path.join(baseDir, "bin");
         const launcher = path.join(binDir, "t3");
         yield* fs.makeDirectory(binDir, { recursive: true });
         yield* fs.symlink(installed, launcher);
         const alias = path.join(home, "alias-bin/t3");
         yield* fs.makeDirectory(path.dirname(alias), { recursive: true });
         yield* fs.symlink(launcher, alias);
+        const other = path.join(home, ".t3/runtime/versions/0.1.0/t3");
+        const otherLauncher = path.join(home, ".local/bin/t3");
+        yield* fs.makeDirectory(path.dirname(other), { recursive: true });
+        yield* fs.makeDirectory(path.dirname(otherLauncher), { recursive: true });
+        yield* fs.writeFileString(other, "keep");
+        yield* fs.symlink(other, otherLauncher);
         const bootServiceLayer = BootService.layer({
           baseDir,
           logsDir: path.join(baseDir, "userdata", "logs"),
@@ -136,23 +142,44 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
           ),
         );
 
-        yield* Command.runWith(uninstallCommand, { version: packageJson.version })([
-          "--base-dir",
-          baseDir,
-          "--yes",
-        ]).pipe(
-          Effect.provide(bootServiceLayer),
-          Effect.provideService(HostProcess.Environment, {
-            PATH: `${path.dirname(alias)}:${binDir}`,
-          }),
-          Effect.provideService(HostProcess.HomeDirectory, home),
-          Effect.provideService(HostProcess.IsExecutable, true),
-          Effect.provideService(HostProcess.InvokedAs, entry(packageJson.version)),
-          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
-        );
+        const uninstall = (args: string[], env: Record<string, string> = {}) =>
+          Command.runWith(uninstallCommand, { version: packageJson.version })([
+            ...args,
+            "--yes",
+          ]).pipe(
+            Effect.provide(bootServiceLayer),
+            Effect.provideService(HostProcess.Environment, {
+              PATH: `${path.dirname(alias)}:${path.dirname(otherLauncher)}`,
+              ...env,
+            }),
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.provideService(HostProcess.IsExecutable, true),
+            Effect.provideService(HostProcess.InvokedAs, entry(packageJson.version)),
+            Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+          );
+        const original = path.join(home, ".t3");
+        const otherAlias = path.join(home, "other-home");
+        const linkedRuntime = path.join(home, "linked");
+        yield* fs.symlink(original, otherAlias);
+        yield* fs.makeDirectory(linkedRuntime);
+        yield* fs.symlink(path.join(original, "runtime"), path.join(linkedRuntime, "runtime"));
+        for (const attempt of [
+          uninstall(["--base-dir", "~/.t3"]),
+          uninstall([], { T3CODE_HOME: original }),
+          uninstall(["--base-dir", otherAlias]),
+          uninstall(["--base-dir", linkedRuntime]),
+        ]) {
+          const error = yield* Effect.flip(attempt);
+          assert.include(String(error), "Specify a Yamare directory");
+          assert.isTrue(yield* fs.exists(installed));
+          assert.strictEqual(yield* fs.readFileString(other), "keep");
+        }
+        yield* uninstall(["--base-dir", baseDir], { T3CODE_HOME: original });
 
         assert.isFalse(yield* fs.exists(path.join(baseDir, "runtime")));
         assert.isFalse(yield* fs.exists(path.join(baseDir, "userdata")));
+        assert.strictEqual(yield* fs.readLink(otherLauncher), other);
+        assert.strictEqual(yield* fs.readFileString(other), "keep");
         for (const link of [launcher, alias]) {
           assert.isFalse(yield* fs.readLink(link).pipe(Effect.isSuccess), link);
         }

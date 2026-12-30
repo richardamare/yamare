@@ -4,6 +4,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,6 +23,7 @@ import {
   isVersionExecutable,
   launcherOwnsVersionsDir,
   pinnedRuntimeVersionsDir,
+  privateCliBinDir,
   readPosixLauncherTarget,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
@@ -142,7 +144,7 @@ const findUnrecordedLaunchers = Effect.fn("cli.uninstall.find_unrecorded_launche
   const home = yield* HostProcess.HomeDirectory;
   const candidates = [
     // Resolved as `t3 install` resolves it.
-    path.resolve(environment["T3CODE_INSTALL_BIN_DIR"]?.trim() || path.join(home, ".local", "bin")),
+    path.resolve(environment["T3CODE_INSTALL_BIN_DIR"]?.trim() || privateCliBinDir(path, home)),
     // A relative PATH entry names a different folder in every working directory.
     ...(environment["PATH"] ?? environment["Path"] ?? "")
       .split(platform === "win32" ? ";" : ":")
@@ -242,7 +244,10 @@ export const uninstallCommand = Command.make("uninstall", {
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const logLevel = yield* GlobalFlag.LogLevel;
-      const config = yield* resolveCliAuthConfig(flags, logLevel, { prepareDirectories: false });
+      const config = yield* resolveCliAuthConfig(flags, logLevel, {
+        prepareDirectories: false,
+        rejectProfileRedirect: true,
+      });
       return yield* runUninstall({ baseDir: config.baseDir, assumeYes: flags.yes }).pipe(
         Effect.provide(CliService.layer(config)),
         // Without a cause, the message is the whole story: print it, not a stack.
@@ -267,6 +272,29 @@ const logLeftService = (plan: UninstallPlan) =>
           `The T3 Code service serves ${plan.otherHomeService}, so it was not removed. Pass \`${BootService.formatBootServiceBaseDirOption(plan.otherHomeService)}\` to remove it.`,
         );
 
+// A custom home or its runtime may be a symlink. Protect the original profile before scanning
+// launchers and again after the confirmation, even when both roots have different spellings.
+const checkUninstallHome = Effect.fn("cli.uninstall.check_home")(function* (baseDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const resolve = (dir: string) => fs.realPath(dir).pipe(Effect.orElseSucceed(() => dir));
+  const original = path.join(home, ".t3");
+  const protectedRoot = yield* resolve(original);
+  const runtime = path.join(baseDir, "runtime");
+  for (const dir of [baseDir, runtime, pinnedRuntimeVersionsDir(path, baseDir)]) {
+    if (
+      workspaceRelativeFilePath(dir, original) !== null ||
+      workspaceRelativeFilePath(yield* resolve(dir), protectedRoot) !== null
+    ) {
+      return yield* new CliUninstallError({
+        reason:
+          "This directory belongs to another app. Specify a Yamare directory with --base-dir.",
+      });
+    }
+  }
+});
+
 const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   readonly baseDir: string;
   readonly assumeYes: boolean;
@@ -275,13 +303,14 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
   const service = yield* BootService.BootService;
+  yield* checkUninstallHome(input.baseDir);
   const plan = yield* planUninstall({ baseDir: input.baseDir });
 
   if (!plan.service && plan.launchers.length === 0 && plan.runtimeDir === undefined) {
     yield* Console.log(`Nothing to remove: t3 is not installed for ${input.baseDir}.`);
     if (!(yield* HostProcess.IsExecutable)) {
       yield* Console.log(
-        "  This t3 runs from a Node script, so it was installed by npm or built from source. Remove it the same way (`npm uninstall -g t3`, or delete the checkout).",
+        "  This launcher runs from the Yamare desktop app or a source checkout. It is managed there.",
       );
     }
     yield* logLeftService(plan);
@@ -315,6 +344,7 @@ const runUninstall = Effect.fn("cli.uninstall.run")(function* (input: {
   }
 
   // The prompt can wait a long time; keep a service or launcher that changed hands meanwhile.
+  yield* checkUninstallHome(input.baseDir);
   if (plan.service && (yield* service.status).otherBaseDir !== undefined) {
     yield* Console.log("Left the background service: it now serves another T3 home.");
   } else if (plan.service) {

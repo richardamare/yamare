@@ -34,6 +34,9 @@ tests=(
   apps/web/src/hooks/useCopyToClipboard.test.ts
   apps/web/src/branding.logic.test.ts
   apps/server/src/cli/update.test.ts
+  apps/server/src/cli/uninstall.test.ts
+  apps/server/src/cli/app.test.ts
+  apps/server/src/cloud/serviceLauncherClient.test.ts
   packages/shared/src/desktopAppControl.test.ts
   apps/server/src/triage/
   apps/server/src/auth/RpcAuthorization.test.ts

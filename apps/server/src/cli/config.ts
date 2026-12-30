@@ -226,6 +226,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     readonly startupPresentation?: ServerConfig.StartupPresentation;
     readonly forceAutoBootstrapProjectFromCwd?: boolean;
     readonly rejectRunningServer?: boolean;
+    readonly rejectProfileRedirect?: boolean;
     readonly prepareDirectories?: boolean;
     readonly selectAutomaticPort?: (
       preferred: number,
@@ -279,11 +280,21 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     normalizedFlags.baseDir,
     Option.fromUndefinedOr(env.t3Home),
   ).pipe(Option.filter((value) => value.trim().length > 0));
-  const baseDir = yield* resolveBaseDir(
-    Option.getOrUndefined(
-      resolveOptionPrecedence(explicitBaseDir, Option.fromUndefinedOr(bootstrap?.t3Home)),
-    ),
+  const requestedHome = Option.getOrUndefined(
+    resolveOptionPrecedence(explicitBaseDir, Option.fromUndefinedOr(bootstrap?.t3Home)),
   );
+  const baseDir = yield* resolveBaseDir(requestedHome);
+  // An inherited upstream home is ignored at startup. Never redirect a removal to a different home.
+  if (
+    options?.rejectProfileRedirect &&
+    requestedHome?.trim() &&
+    path.resolve(yield* expandHomePath(requestedHome.trim())) !== baseDir
+  ) {
+    return yield* new CliError.UserError({
+      cause:
+        "Refusing to remove a different installation. Specify a Yamare directory with --base-dir.",
+    });
+  }
   const rawCwd = Option.isSome(normalizedFlags.cwd)
     ? yield* normalizeServerCwdArgument(normalizedFlags.cwd.value)
     : process.cwd();
@@ -533,7 +544,11 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
 export const resolveCliAuthConfig = (
   flags: CliAuthLocationFlags,
   cliLogLevel: Option.Option<LogLevel.LogLevel>,
-  options?: { readonly quietLogs?: boolean; readonly prepareDirectories?: boolean },
+  options?: {
+    readonly quietLogs?: boolean;
+    readonly prepareDirectories?: boolean;
+    readonly rejectProfileRedirect?: boolean;
+  },
 ) => {
   const resolved = resolveServerConfig(
     {

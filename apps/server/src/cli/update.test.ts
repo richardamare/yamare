@@ -304,11 +304,14 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       const baseDir = path.join(root, "home");
       const runtimeDir = path.join(baseDir, "runtime");
       const launcher = path.join(root, "custom bin", "t3.cmd");
+      const privateLauncher = path.join(root, ".yamare", "bin", "t3.cmd");
       const launchedAs = path.join(runtimeDir, "versions", "1.0.0", "t3.exe");
       const targetEntryPath = path.join(runtimeDir, "versions", "2.0.0", "t3.exe");
       yield* fs.makeDirectory(runtimeDir, { recursive: true });
       yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
       yield* fs.writeFileString(launcher, `@echo off\r\n"${launchedAs}" %*`);
+      yield* fs.makeDirectory(path.dirname(privateLauncher), { recursive: true });
+      yield* fs.writeFileString(privateLauncher, `@echo off\r\n"${launchedAs}" %*`);
       yield* fs.writeFileString(path.join(runtimeDir, "launchers"), `${launcher}\r\n`);
       // The shim on PATH runs the same runtime and moves with it.
       const onPath = path.join(root, "path bin", "t3.cmd");
@@ -321,13 +324,14 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       yield* fs.writeFileString(wrapper, wrapped);
 
       const repointed = yield* repointLauncher({ launchedAs, baseDir, targetEntryPath }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, root),
         Effect.provideService(HostProcess.Environment, {
           PATH: `${path.dirname(wrapper)};${path.dirname(onPath)}`,
         }),
       );
 
       assert.equal(Option.getOrUndefined(repointed), onPath);
-      for (const shim of [launcher, onPath]) {
+      for (const shim of [launcher, onPath, privateLauncher]) {
         assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${targetEntryPath}" %*`);
       }
       assert.equal(yield* fs.readFileString(wrapper), wrapped);

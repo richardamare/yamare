@@ -24,6 +24,7 @@ import {
   launcherOwnsVersionsDir,
   pinnedRuntimePaths,
   pinnedRuntimeVersionsDir,
+  privateCliBinDir,
   readPosixLauncherTarget,
   writePosixLauncher,
 } from "./pinnedRuntime.ts";
@@ -177,9 +178,7 @@ const repointWindowsShims = Effect.fn("cloud.service_launcher_client.repoint_win
     const target = pinnedRuntimePaths(path, input.baseDir, input.targetVersion, "win32");
     const installBinDir =
       environment["T3CODE_INSTALL_BIN_DIR"] ||
-      (environment["USERPROFILE"]
-        ? path.join(environment["USERPROFILE"], ".local", "bin")
-        : undefined);
+      (environment["USERPROFILE"] ? privateCliBinDir(path, environment["USERPROFILE"]) : undefined);
     // The service does not see the installer's bin dir or PATH; the installer records its shim.
     const recorded = yield* fs
       .readFileString(path.join(path.dirname(versionsDir), "launchers"))
@@ -237,7 +236,7 @@ export const repointLaunchers = Effect.fn("cloud.service_launcher_client.repoint
     if (platform !== "linux" && platform !== "darwin") return;
     const installBinDir =
       environment["T3CODE_INSTALL_BIN_DIR"] ||
-      (environment["HOME"] ? path.join(environment["HOME"], ".local", "bin") : undefined);
+      (environment["HOME"] ? privateCliBinDir(path, environment["HOME"]) : undefined);
     const candidates = new Set<string>();
     if (installBinDir !== undefined) candidates.add(path.join(installBinDir, "t3"));
     const searchPath = environment["PATH"] ?? "";

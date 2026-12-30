@@ -29,8 +29,12 @@ it.live("reports a file's creation, update and removal in a folder that can then
     const next = (tag: string, change: Effect.Effect<void, PlatformError.PlatformError>) =>
       Effect.gen(function* () {
         const ready = yield* Deferred.make<void>();
+        // The worker is used on Windows. When exercising it on macOS, directory watches can
+        // report an in-place write as a rename. A file watch reports the distinct update.
+        const target =
+          HostProcess.Platform.defaultValue() === "darwin" && tag === "Update" ? file : folder;
         const seen = yield* fs
-          .watch(folder, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) })
+          .watch(target, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) })
           .pipe(
             Stream.filter((event) => event._tag === tag && event.path === "settings.json"),
             Stream.runHead,

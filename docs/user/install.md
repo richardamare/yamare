@@ -30,6 +30,8 @@ If readiness checks time out, check the CLI from a terminal on that host. A slow
 
 The compatibility command is named `t3`. A Mac installation maintains a private launcher at `~/.yamare/bin/t3`. Use the full path if another app already provides `t3` on your PATH. Publishing that command to your shell is an explicit choice under **Settings → About**.
 
+The CLI checks that a launcher points to its own downloaded runtime before updating or removing it. An uninstall request aimed at the original T3 Code profile stops without removing either installation. For a custom Yamare home, supply its exact path with `--base-dir`.
+
 ```sh
 ~/.yamare/bin/t3 --version
 ~/.yamare/bin/t3 --help
