@@ -21,7 +21,7 @@ export function useModelChoice(ref: ScopedProjectRef, suggested?: ModelSelection
     (picked ? [picked] : [suggested, defaultModel, choices[0]]).find(
       (item) => item && choices.some((option) => modelKey(option) === modelKey(item)),
     ) ?? null;
-  return { entries, selection, setPicked };
+  return { entries, selection, setPicked, picked: picked !== null };
 }
 
 export type ModelGroup = Pick<ProviderInstanceEntry, "instanceId" | "displayName"> & {

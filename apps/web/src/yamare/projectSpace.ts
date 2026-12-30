@@ -188,7 +188,14 @@ export function useProjectActions(environmentId: EnvironmentId) {
     content: ProjectSpaceContent,
     clearArchivedCoordinator = false,
   ) {
-    const { instructions, knowledge, coordinatorThreadId, assistants, tasks } = content;
+    const {
+      instructions,
+      knowledge,
+      coordinatorThreadId,
+      coordinatorInstructions,
+      assistants,
+      tasks,
+    } = content;
     return save({
       environmentId,
       input: {
@@ -198,6 +205,7 @@ export function useProjectActions(environmentId: EnvironmentId) {
         instructions,
         knowledge,
         coordinatorThreadId,
+        coordinatorInstructions,
         assistants,
         tasks,
       },

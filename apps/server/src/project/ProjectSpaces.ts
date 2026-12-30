@@ -236,13 +236,16 @@ const make = Effect.gen(function* () {
     if (rows.length === 0) return yield* new ProjectSpaceNotFoundError({ projectId });
   });
 
-  const read = Effect.fnUntraced(function* (projectId: ProjectId) {
+  const read = Effect.fnUntraced(function* (projectId: ProjectId, contextOnly = false) {
     const [row] = yield* sql<{
       readonly revision: number;
       readonly updatedAt: string;
       readonly content: string;
     }>`
-      SELECT revision, updated_at AS "updatedAt", content_json AS "content"
+      -- Omit task text and evidence at the storage boundary on the provider path.
+      SELECT revision, updated_at AS "updatedAt",
+        CASE WHEN ${contextOnly ? 1 : 0} THEN json_set(content_json, '$.tasks', json('[]'))
+        ELSE content_json END AS "content"
       FROM yamare_project_spaces WHERE project_id = ${projectId}
     `;
     if (row === undefined) return { revision: 0, updatedAt: null, content: EMPTY };
@@ -596,7 +599,7 @@ const make = Effect.gen(function* () {
     function* ({ projectId, expectedRevision, clearArchivedCoordinator, ...content }) {
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
       const revision = expectedRevision + 1;
-      const tasks = yield* sql.withTransaction(
+      const saved = yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* requireProject(projectId);
           const stored = yield* read(projectId);
@@ -627,10 +630,16 @@ const make = Effect.gen(function* () {
               threadId: captured.invalid,
               reason: "invalid-worker",
             });
+          // Older clients omit the role field. An explicit empty string clears it.
+          const role = content.coordinatorInstructions ?? stored.content.coordinatorInstructions;
+          const values = {
+            tasks: captured.tasks,
+            ...(role === undefined ? {} : { coordinatorInstructions: role }),
+          };
           const encoded = yield* encodeContent({
             ...content,
             coordinatorThreadId,
-            tasks: captured.tasks,
+            ...values,
           });
           yield* sql`
             INSERT INTO yamare_project_spaces (project_id, revision, updated_at, content_json)
@@ -640,10 +649,10 @@ const make = Effect.gen(function* () {
               updated_at = excluded.updated_at,
               content_json = excluded.content_json
           `;
-          return captured.tasks;
+          return values;
         }),
       );
-      return { projectId, revision, updatedAt, ...content, tasks };
+      return { projectId, revision, updatedAt, ...content, ...saved };
     },
     (effect, { projectId }) =>
       effect.pipe(
@@ -659,7 +668,7 @@ const make = Effect.gen(function* () {
     "ProjectSpaces.turnContext",
   )(
     function* ({ projectId, threadId, quote }) {
-      const { content } = yield* read(projectId).pipe(NodeSqliteClient.readOnly);
+      const { content } = yield* read(projectId, true).pipe(NodeSqliteClient.readOnly);
       let visible = content;
       if (threadId === content.coordinatorThreadId && content.assistants.length) {
         const roster = yield* namedThreads(projectId, {

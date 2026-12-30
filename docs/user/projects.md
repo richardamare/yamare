@@ -7,8 +7,9 @@ A Yamare project connects a folder, a coordinator conversation, shared instructi
 1. On the welcome screen choose **Start**. Select **Create a project** or the plus beside **Projects**.
 2. Enter a name, choose **New folder** or **Existing folder**, and create or open the project. A new local project starts as a Git repository under `~/.yamare/projects` by default.
 3. Choose **New conversation** for the coordinator and select an authenticated model. You can select an existing conversation from this project, or choose **Set up later**. No provider is needed for personal task notes.
-4. Choose **Use coordinator template** to insert an editable example or write your own instructions. Add a reference note. **Add text** stores a document. **Add files** copies supported text files. Check the content before sharing it with providers.
-5. Choose **Create coordinator**. Return to this ongoing conversation through **Bots → Coordinator**. Use **Project instructions** to change the setup.
+4. Choose **Use coordinator template** to fill **Coordinator instructions**. Edit how the coordinator assigns work, reports decisions and asks for review. These rules follow the role if you replace its conversation. Put the brief that everyone needs in **Project instructions**. Every project conversation and worker gets that brief and the shared knowledge.
+5. Add a reference note. **Add text** stores a document. **Add files** copies supported text files. Check the content before sharing it with providers.
+6. Choose **Create coordinator**. Return to this ongoing conversation through **Bots → Coordinator**. Use **Project instructions** to change the setup.
 
 ### Starter instructions
 

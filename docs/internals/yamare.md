@@ -18,7 +18,7 @@ Yamare maintains a desktop distribution and a project workspace on top of the T3
 
 Each project’s records live on its environment’s server in the local SQLite database. A separate Yamare migration stream avoids competing with upstream migration numbers. Writes carry an expected revision. A stale write fails so the user can retain their edits and reopen the latest data. The server validates thread membership before assigning a role. A child worker cannot become a coordinator.
 
-Reference files are bounded UTF-8 snapshots. The turn-start path scopes context to a project and role. It marks documents as untrusted reference material. Workers receive common instructions and documents. The coordinator receives its role and the named assistant directory. An assistant’s private instructions apply only to its own conversation. User task notes are excluded from this path.
+Reference files are bounded UTF-8 snapshots. The turn-start path scopes context to a project and role. It marks documents as untrusted reference material. Workers receive common instructions and documents. The coordinator alone receives its role instructions and the named assistant directory. The role follows an explicit coordinator replacement. Omitting the role field from an older client preserves the current instructions. An explicit empty string clears them. An assistant’s private instructions apply only to its own conversation. User task notes are excluded from this path.
 
 Delivery is tracked per provider conversation. A change to the context, a new native conversation or a relevant compaction makes delivery eligible again. Clearing context sends a removal notice where needed. A dropped prompt must not suppress a later delivery.
 

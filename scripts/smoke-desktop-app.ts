@@ -145,14 +145,22 @@ try {
         step = "saving instructions and project knowledge";
         await page.getByLabel("Coordinator conversation").selectOption("none", timeout);
         const instructions = page.locator('textarea[aria-label="Project instructions"]');
+        const role = page.locator('textarea[aria-label="Coordinator instructions"]');
         await button("Use coordinator template").click(timeout);
-        if (!(await instructions.inputValue(timeout)).includes("acceptance criteria")) {
-          throw new Error("The project template did not fill the editable instructions");
+        if (
+          !(await role.inputValue(timeout)).includes("acceptance criteria") ||
+          (await instructions.inputValue(timeout))
+        ) {
+          throw new Error("The coordinator template must only fill the dedicated role field");
         }
         await instructions.fill("Evidence before completion", timeout);
         await button("Add text").click(timeout);
         await page.getByLabel("Document title").fill("Reference note", timeout);
         await page.getByLabel("Document text").fill("Local and isolated", timeout);
+        await page.keyboard.press("Escape");
+        await button("Keep editing").click(timeout);
+        if ((await page.getByLabel("Document text").inputValue(timeout)) !== "Local and isolated")
+          throw new Error("Closing the discard prompt lost a reference draft");
         await button("Save changes").click(timeout);
         await page.getByRole("dialog").waitFor({ state: "hidden", ...timeout });
         step = "creating an owner task without running a provider";
@@ -174,6 +182,8 @@ try {
         if ((await instructions.inputValue(timeout)) !== "Evidence before completion") {
           throw new Error("Project instructions were lost");
         }
+        if (!(await role.inputValue(timeout)).includes("acceptance criteria"))
+          throw new Error("Coordinator instructions were lost");
         await button("Reference note").click(timeout);
         if ((await page.getByLabel("Document text").inputValue(timeout)) !== "Local and isolated") {
           throw new Error("The project reference was lost");

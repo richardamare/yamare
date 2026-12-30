@@ -6,9 +6,12 @@ import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { ConfirmDialogHost } from "~/components/ConfirmDialogHost";
 import { act, render } from "../../test/render";
 import { beginConversationLaunch } from "./conversationLaunch";
+import { EditorDialog } from "./EditorDialog";
+import { sameBot, sameProjectSettings } from "./editorSnapshot";
 import { BatchForm } from "./BatchForm";
 import { CaptureForm } from "./CaptureWorkers";
 import { HandoffForm } from "./HandoffForm";
@@ -38,6 +41,78 @@ const task = (id: string, title: string, description: string): ProjectSpaceTask 
 });
 const button = (name: string | RegExp) =>
   page.getByRole("button", { name, exact: typeof name === "string" });
+
+it("keeps a project draft on Escape or an accidental close until discard is explicit", async () => {
+  let closed = 0;
+  const panel = (busy: boolean, dirty: boolean) => (
+    <EditorDialog
+      busy={busy}
+      dirty={dirty}
+      close={() => {
+        closed++;
+      }}
+    >
+      <DialogHeader>
+        <DialogTitle>Project</DialogTitle>
+      </DialogHeader>
+      <textarea aria-label="Draft" />
+    </EditorDialog>
+  );
+  await using screen = await render(panel(false, true), { router: false });
+  const editor = page.getByRole("textbox", { name: "Draft" });
+  await userEvent.fill(editor, "Keep this text");
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(button("Keep editing"));
+  await expect.element(editor).toHaveValue("Keep this text");
+  expect(closed).toBe(0);
+  await screen.rerender(panel(true, true));
+  await userEvent.keyboard("{Escape}");
+  await expect.element(button("Close")).not.toBeInTheDocument();
+  expect(closed).toBe(0);
+  await screen.rerender(panel(false, true));
+  await userEvent.click(button("Close"));
+  await userEvent.click(button("Discard changes"));
+  expect(closed).toBe(1);
+});
+
+it("allows unrelated updates while preserving conflicts in project settings and bot roles", () => {
+  const assistant = {
+    threadId: ThreadId.make("bot"),
+    name: "Guide",
+    color: "blue",
+    instructions: "Bot",
+  };
+  const base = {
+    projectId: ref.projectId,
+    revision: 1,
+    updatedAt: null,
+    coordinatorThreadId: ThreadId.make("manager"),
+    instructions: "Shared",
+    coordinatorInstructions: "Lead",
+    knowledge: [{ id: "doc", title: "Notes", text: "A" }],
+    assistants: [assistant],
+    tasks: [],
+  };
+  const changed = { ...base, revision: 2, tasks: [task("next", "Later", "note")] };
+  expect(sameProjectSettings(base, changed)).toBe(true);
+  expect(sameProjectSettings(base, { ...changed, coordinatorInstructions: "Edited" })).toBe(false);
+  expect(sameProjectSettings(base, { ...changed, coordinatorThreadId: null })).toBe(false);
+  expect(
+    sameProjectSettings(base, {
+      ...changed,
+      knowledge: [{ id: "doc", title: "Notes", text: "Edited" }],
+    }),
+  ).toBe(false);
+  expect(sameBot(base, changed, assistant.threadId)).toBe(true);
+  expect(sameBot(base, { ...changed, assistants: [] }, assistant.threadId)).toBe(false);
+  expect(
+    sameBot(
+      base,
+      { ...changed, assistants: [{ ...assistant, name: "New name" }] },
+      assistant.threadId,
+    ),
+  ).toBe(false);
+});
 
 it("shares only the checked checkpoints and lets the owner redact the handoff", async () => {
   const sent: string[] = [];

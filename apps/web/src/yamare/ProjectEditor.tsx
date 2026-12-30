@@ -25,6 +25,8 @@ import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
 import { useUiStateStore } from "~/uiStateStore";
+import { EditorDialog } from "./EditorDialog";
+import { sameBot, sameProjectSettings } from "./editorSnapshot";
 import { KnowledgeEditor, validKnowledge } from "./KnowledgeEditor";
 import { ModelField, SELECT_STYLE, useModelChoice } from "./ModelField";
 import { BOT_COLORS, BotMark, ProjectMark } from "./ProjectMark";
@@ -64,6 +66,7 @@ export function ProjectEditor({
   space,
   title,
   operation,
+  problem,
   close,
   reading,
   setReading,
@@ -79,12 +82,22 @@ export function ProjectEditor({
   // Compare the revision we actually edited, even after an unrelated task refreshes the query.
   const [base] = useState(space);
   const instructionsId = useId();
+  const roleId = useId();
+  const [role, setRole] = useState(base.coordinatorInstructions ?? "");
   const [instructions, setInstructions] = useState(base.instructions);
   const [knowledge, setKnowledge] = useState(base.knowledge);
+  const initialCoordinator =
+    base.coordinatorThreadId ?? (base.archivedCoordinatorThreadId ? "archived" : "new");
   const [coordinator, setCoordinator] = useState<ThreadId | "new" | "none" | "archived">(
-    base.coordinatorThreadId ?? (base.archivedCoordinatorThreadId ? "archived" : "new"),
+    initialCoordinator,
   );
-  const stale = space.revision !== base.revision;
+  const stale = !sameProjectSettings(base, space);
+  const dirty =
+    coordinator !== initialCoordinator ||
+    knowledge !== base.knowledge ||
+    instructions !== base.instructions ||
+    role !== (base.coordinatorInstructions ?? "") ||
+    (coordinator === "new" && model.picked);
   const threads = useQuietThreadShells().filter(
     (thread) =>
       thread.environmentId === project.environmentId &&
@@ -98,10 +111,11 @@ export function ProjectEditor({
   const missingReplacement = coordinator === "new" && !creating && !!base.coordinatorThreadId;
   const busy = operation.busy || reading;
   const save = async () => {
-    if (missingReplacement) return;
+    if (missingReplacement || problem || stale) return;
     const content = {
-      ...base,
+      ...space,
       instructions: instructions.trim(),
+      coordinatorInstructions: role.trim(),
       knowledge: knowledge.map((doc) => ({ ...doc, title: doc.title.trim() })),
       coordinatorThreadId:
         coordinator === "new" || coordinator === "none" || coordinator === "archived"
@@ -116,14 +130,14 @@ export function ProjectEditor({
       for (let index = 2; used.has(conversation); index++)
         conversation = `${firstTitle} (${index})`;
       id = await actions.createConversation(
-        base,
+        space,
         "coordinator",
         conversation,
         model.selection,
         (threadId) => ({ ...content, coordinatorThreadId: threadId }),
       );
     } else {
-      await actions.update(base, content, coordinator === "none");
+      await actions.update(space, content, coordinator === "none");
     }
     focusProject();
     close();
@@ -131,12 +145,12 @@ export function ProjectEditor({
       await openDraft(project, { environmentSelection: "manual" });
     } else {
       if (id !== base.coordinatorThreadId)
-        showTaskDock(project, base.tasks.length ? "mine" : "workers");
+        showTaskDock(project, space.tasks.length ? "mine" : "workers");
       await actions.go(id);
     }
   };
   return (
-    <>
+    <EditorDialog busy={busy} dirty={dirty} close={close}>
       <DialogHeader>
         <DialogTitle>
           <span className="flex items-center gap-2 pe-4">
@@ -149,6 +163,7 @@ export function ProjectEditor({
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
+        {problem}
         <fieldset className="space-y-5" disabled={!actions.canEdit || busy}>
           <div className="grid gap-3 sm:grid-cols-2">
             <label
@@ -188,7 +203,7 @@ export function ProjectEditor({
             </label>
             {coordinator === "new" && <ModelField {...model} label={gt`Coordinator model`} />}
           </div>
-          {base.tasks.length > 0 &&
+          {space.tasks.length > 0 &&
             coordinator !== "none" &&
             coordinator !== "archived" &&
             coordinator !== base.coordinatorThreadId && (
@@ -201,16 +216,16 @@ export function ProjectEditor({
             )}
           <div className="grid gap-1.5 text-sm font-medium">
             <div className="flex min-h-6 flex-wrap items-center justify-between gap-1">
-              <label htmlFor={instructionsId}>
-                <T>Project instructions</T>
+              <label htmlFor={roleId}>
+                <T>Coordinator instructions</T>
               </label>
-              {actions.canEdit && !instructions.trim() && (
+              {actions.canEdit && !role.trim() && (
                 <Button
                   type="button"
                   size="xs"
                   variant="ghost-muted"
                   onClick={() =>
-                    setInstructions(
+                    setRole(
                       gt`As coordinator, keep decisions in this conversation. When I ask for parallel work, give each worker one outcome and clear acceptance criteria. Use separate Git worktrees for parallel edits. Keep the requested models. Ask a fresh reviewer to check substantial changes. Report decisions first, then evidence, blockers and next steps. Keep unanswered questions visible and leave final acceptance to me.`,
                     )
                   }
@@ -219,6 +234,26 @@ export function ProjectEditor({
                 </Button>
               )}
             </div>
+            <Textarea
+              id={roleId}
+              value={role}
+              maxLength={PROJECT_SPACE_ASSISTANT_INSTRUCTIONS_MAX_CHARS}
+              rows={role ? 4 : 2}
+              aria-label={gt`Coordinator instructions`}
+              placeholder={gt`Only the coordinator receives these instructions.`}
+              onChange={(event) => setRole(event.target.value)}
+            />
+          </div>
+          <div className="grid gap-1.5 text-sm font-medium">
+            <label htmlFor={instructionsId}>
+              <T>Project instructions</T>
+            </label>
+            <p className="text-xs font-normal text-muted-foreground">
+              <T>
+                Every conversation and worker in this project receives these instructions and the
+                project knowledge.
+              </T>
+            </p>
             <Textarea
               id={instructionsId}
               value={instructions}
@@ -240,14 +275,16 @@ export function ProjectEditor({
         {actions.canEdit && (
           <Button
             type="button"
-            disabled={busy || stale || missingReplacement || !validKnowledge(knowledge)}
+            disabled={
+              busy || stale || !!problem || missingReplacement || !validKnowledge(knowledge)
+            }
             onClick={() => void operation.run(save)}
           >
             {operation.busy ? gt`Saving…` : creating ? gt`Create coordinator` : gt`Save changes`}
           </Button>
         )}
       </DialogFooter>
-    </>
+    </EditorDialog>
   );
 }
 
@@ -257,6 +294,7 @@ export function BotEditor({
   space,
   threadId,
   operation,
+  problem,
   close,
 }: EditorProps & {
   threadId: ThreadId | undefined;
@@ -268,15 +306,20 @@ export function BotEditor({
   const current = base.assistants.find((item) => item.threadId === threadId);
   const [name, setName] = useState(current?.name ?? "");
   const [instructions, setInstructions] = useState(current?.instructions ?? "");
-  const [color, setColor] = useState(
-    current?.color ?? BOT_COLORS[base.assistants.length % BOT_COLORS.length] ?? "violet",
-  );
+  const initialColor =
+    current?.color ?? BOT_COLORS[base.assistants.length % BOT_COLORS.length] ?? "violet";
+  const [color, setColor] = useState(initialColor);
   const [confirming, setConfirming] = useState(false);
   const model = useModelChoice(project);
-  const stale = space.revision !== base.revision || (!!threadId && !current);
+  const stale = !sameBot(base, space, threadId);
+  const dirty =
+    color !== initialColor ||
+    name !== (current?.name ?? "") ||
+    instructions !== (current?.instructions ?? "") ||
+    model.picked;
   const busy = operation.busy;
-  const disabled = !actions.canEdit || busy || stale;
-  const full = !current && base.assistants.length >= PROJECT_SPACE_MAX_ASSISTANTS;
+  const disabled = !actions.canEdit || busy || stale || !!problem;
+  const full = !current && space.assistants.length >= PROJECT_SPACE_MAX_ASSISTANTS;
   const bot = (id: ThreadId): ProjectSpaceAssistant => ({
     threadId: id,
     name: name.trim(),
@@ -285,22 +328,22 @@ export function BotEditor({
   });
   const save = async () => {
     if (current) {
-      await actions.update(base, {
-        ...base,
-        assistants: base.assistants.map((item) =>
+      await actions.update(space, {
+        ...space,
+        assistants: space.assistants.map((item) =>
           item.threadId === threadId ? bot(current.threadId) : item,
         ),
       });
       close();
     } else if (model.selection) {
       const id = await actions.createConversation(
-        base,
+        space,
         "assistant",
         name.trim(),
         model.selection,
         (newId) => ({
-          ...base,
-          assistants: [...base.assistants, bot(newId)],
+          ...space,
+          assistants: [...space.assistants, bot(newId)],
         }),
       );
       focusProject();
@@ -309,20 +352,21 @@ export function BotEditor({
     }
   };
   const remove = async () => {
-    await actions.update(base, {
-      ...base,
-      assistants: base.assistants.filter((item) => item.threadId !== threadId),
+    await actions.update(space, {
+      ...space,
+      assistants: space.assistants.filter((item) => item.threadId !== threadId),
     });
     close();
   };
   return (
-    <>
+    <EditorDialog busy={busy} dirty={dirty} close={close}>
       <DialogHeader>
         <DialogTitle>{current ? gt`Edit bot` : gt`New bot`}</DialogTitle>
         <DialogDescription>{gt`This bot has its own conversation and shares the instructions and knowledge for ${{ project: title }}.`}</DialogDescription>
       </DialogHeader>
       <DialogPanel>
-        <fieldset className="space-y-4" disabled={disabled}>
+        {problem}
+        <fieldset className="space-y-4" disabled={!actions.canEdit || busy}>
           <label className="grid gap-1.5 text-sm font-medium">
             <T>Bot name</T>
             <Input
@@ -439,6 +483,6 @@ export function BotEditor({
           </Button>
         )}
       </DialogFooter>
-    </>
+    </EditorDialog>
   );
 }

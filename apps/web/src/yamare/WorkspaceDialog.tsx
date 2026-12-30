@@ -5,22 +5,21 @@ import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ProjectSpace } from "@t3tools/contracts/projectSpace";
 import { T, useGT } from "gt-react";
 import { FolderOpenIcon, PlusIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
-  Dialog,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
-  DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { isElectron } from "~/env";
 import { readLocalApi } from "~/localApi";
 import { useProject, useServerConfigs } from "~/state/entities";
+import { EditorDialog } from "./EditorDialog";
 import { BotEditor, ProjectEditor } from "./ProjectEditor";
 import { useCreateWorkspace, useProjectActions, useProjectSpace } from "./projectSpace";
 import { useWorkspaceAction } from "./useWorkspaceAction";
@@ -33,27 +32,15 @@ function close() {
 export default function WorkspaceDialog({ dialog }: { dialog: WorkspaceIntent }) {
   const operation = useWorkspaceAction();
   const [reading, setReading] = useState(false);
-  const busy = operation.busy || reading;
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) close();
-      }}
-    >
-      <DialogPopup className="max-w-[34rem]" showCloseButton={!busy}>
-        {dialog.kind === "new" ? (
-          <NewWorkspace environmentId={dialog.environmentId} operation={operation} />
-        ) : (
-          <ExistingWorkspace
-            dialog={dialog}
-            operation={operation}
-            reading={reading}
-            setReading={setReading}
-          />
-        )}
-      </DialogPopup>
-    </Dialog>
+  return dialog.kind === "new" ? (
+    <NewWorkspace environmentId={dialog.environmentId} operation={operation} />
+  ) : (
+    <ExistingWorkspace
+      dialog={dialog}
+      operation={operation}
+      reading={reading}
+      setReading={setReading}
+    />
   );
 }
 
@@ -85,7 +72,7 @@ function NewWorkspace({
     showWorkspaceDialog({ kind: "project", ref: scopeProjectRef(environmentId, project.id) });
   };
   return (
-    <>
+    <EditorDialog close={close} busy={operation.busy} dirty={!!name || !!path}>
       <DialogHeader>
         <DialogTitle>
           <T>New project</T>
@@ -187,7 +174,7 @@ function NewWorkspace({
           {operation.busy ? gt`Opening…` : existing ? gt`Open project` : gt`Create project`}
         </Button>
       </DialogFooter>
-    </>
+    </EditorDialog>
   );
 }
 
@@ -205,9 +192,15 @@ function ExistingWorkspace({
   const gt = useGT();
   const project = useProject(dialog.ref);
   const query = useProjectSpace(dialog.ref);
-  if (!project || !query.data || query.error) {
+  // The dialog owns its initial snapshot. A failed refresh or a coordinator
+  // created elsewhere must not replace an in-progress editor with another view.
+  const [initial, setInitial] = useState<{ title: string; space: ProjectSpace } | null>(null);
+  if (!initial && project && query.data && !query.error) {
+    setInitial({ title: project.title, space: query.data });
+  }
+  if (!initial) {
     return (
-      <>
+      <EditorDialog close={close}>
         <DialogHeader>
           <DialogTitle>
             <T>Project</T>
@@ -223,19 +216,33 @@ function ExistingWorkspace({
             </Button>
           </DialogFooter>
         )}
-      </>
+      </EditorDialog>
     );
   }
+  const problem =
+    query.error || !project || !query.data ? (
+      <div role="alert" className="mb-3 space-y-2 text-sm text-destructive">
+        <p>{query.error ?? gt`Project unavailable`}</p>
+        <Button size="sm" variant="outline" onClick={query.refresh}>
+          <T>Retry</T>
+        </Button>
+      </div>
+    ) : null;
   const common = {
     project: dialog.ref,
-    space: query.data,
-    title: project.title,
+    space: query.data ?? initial.space,
+    title: project?.title ?? initial.title,
     operation,
+    problem,
     close,
   };
   if (dialog.kind === "bot") return <BotEditor {...common} threadId={dialog.threadId} />;
-  if (dialog.kind === "open" && query.data.coordinatorThreadId !== null) {
-    return <OpenConversation project={dialog.ref} id={query.data.coordinatorThreadId} />;
+  if (dialog.kind === "open" && initial.space.coordinatorThreadId !== null) {
+    return (
+      <EditorDialog close={close} busy={operation.busy}>
+        <OpenConversation project={dialog.ref} id={initial.space.coordinatorThreadId} />
+      </EditorDialog>
+    );
   }
   return <ProjectEditor {...common} reading={reading} setReading={setReading} />;
 }
@@ -267,6 +274,7 @@ export interface EditorProps {
   project: ScopedProjectRef;
   title: string;
   space: ProjectSpace;
+  problem: ReactNode;
   operation: Operation;
   close: () => void;
 }

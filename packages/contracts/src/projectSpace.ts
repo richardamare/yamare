@@ -152,6 +152,10 @@ export const ProjectSpaceContent = Schema.Struct({
     ),
   ),
   coordinatorThreadId: Schema.NullOr(ThreadId),
+  /** Applies to whichever conversation currently holds this role. Never injected into workers. */
+  coordinatorInstructions: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(PROJECT_SPACE_ASSISTANT_INSTRUCTIONS_MAX_CHARS)),
+  ),
   assistants: Schema.Array(ProjectSpaceAssistant).check(
     Schema.isMaxLength(PROJECT_SPACE_MAX_ASSISTANTS),
     hasUnique((assistant) => assistant.threadId, "assistant thread"),
@@ -193,7 +197,7 @@ export type ProjectSpace = typeof ProjectSpace.Type;
 export const ProjectSpaceGetInput = Schema.Struct({ projectId: ProjectId });
 export type ProjectSpaceGetInput = typeof ProjectSpaceGetInput.Type;
 
-/** Replaces all five editable fields, if `expectedRevision` is still the stored revision. */
+/** Replaces the editable fields if `expectedRevision` is still the stored revision. */
 export const ProjectSpaceSaveInput = Schema.Struct({
   projectId: ProjectId,
   expectedRevision: NonNegativeInt,

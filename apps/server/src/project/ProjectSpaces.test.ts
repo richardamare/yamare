@@ -133,6 +133,7 @@ describe("ProjectSpaces", () => {
 
       const content: ProjectSpaceContent = {
         instructions: "Use pnpm.",
+        coordinatorInstructions: "LEAD-ONLY",
         knowledge: [{ id: "doc", title: "API", text: "v2" }],
         coordinatorThreadId: lead,
         assistants: [{ threadId: helper, name: "Docs", instructions: "Write docs", color: "blue" }],
@@ -987,6 +988,7 @@ describe("ProjectSpaces", () => {
         projectId: alpha,
         expectedRevision: 0,
         instructions: "Use pnpm.",
+        coordinatorInstructions: "LEAD-ONLY",
         knowledge: [{ id: "doc", title: "Notes", text: hostile }],
         coordinatorThreadId: lead,
         assistants: [{ threadId: helper, name: "Docs", instructions: "ROLE-ONLY", color: "" }],
@@ -999,7 +1001,9 @@ describe("ProjectSpaces", () => {
       assert.equal(lines.indexOf("--- END PROJECT KNOWLEDGE ---"), begin + 2);
       assert.deepStrictEqual(JSON.parse(lines[begin + 1]!), { title: "Notes", text: hostile });
       assert.include(ordinary, "Use pnpm.");
-      assert.notMatch(ordinary, /Your project role|ROLE-ONLY|PRIVATE-TASK/);
+      assert.notMatch(ordinary, /Your project role|ROLE-ONLY|LEAD-ONLY|PRIVATE-TASK/);
+      assert.include(yield* context(lead), "LEAD-ONLY");
+      assert.notInclude(yield* context(helper), "LEAD-ONLY");
 
       assert.match(yield* context(lead), /role: coordinator[\s\S]*delegate_task/);
       assert.notInclude(yield* context(lead), "ROLE-ONLY");
@@ -1010,6 +1014,23 @@ describe("ProjectSpaces", () => {
       assert.include(yield* context(helper), "ROLE-ONLY");
       assert.notInclude(yield* context(helper), "coordinator");
       assert.equal(yield* context(lead, beta), "");
+      const replacement = yield* createThread("replacement", alpha);
+      yield* spaces.save({
+        ...empty,
+        projectId: alpha,
+        expectedRevision: 1,
+        coordinatorThreadId: replacement,
+      });
+      assert.notInclude(yield* context(lead), "LEAD-ONLY");
+      assert.include(yield* context(replacement), "LEAD-ONLY");
+      yield* spaces.save({
+        ...empty,
+        projectId: alpha,
+        expectedRevision: 2,
+        coordinatorThreadId: replacement,
+        coordinatorInstructions: "",
+      });
+      assert.notInclude(yield* context(replacement), "LEAD-ONLY");
     }).pipe(Effect.provide(layerTest)),
   );
 });
@@ -1035,6 +1056,7 @@ describe("ProjectSpaceSaveInput", () => {
       { knowledge: [document("a", half), document("b", half + 1)] },
       false,
     ],
+    ["oversized coordinator role", { coordinatorInstructions: "x".repeat(4_001) }, false],
     ["repeated knowledge ids", { knowledge: [document("a", 2), document("a", 2)] }, false],
     ["an unknown task status", { tasks: [{ ...task(null), status: "Later" }] }, false],
     [
