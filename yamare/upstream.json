@@ -1,5 +1,6 @@
 {
   "repository": "pingdotgg/t3code",
   "tag": "v0.1.19-nightly.20261229.6992",
-  "commit": "33d3f5594d1658f663cce7adc42fe86ec191a724"
+  "commit": "33d3f5594d1658f663cce7adc42fe86ec191a724",
+  "version": "0.1.0"
 }
