@@ -146,7 +146,7 @@ const readRemotePolicy = Effect.fn("readRemotePolicy")(function* (
   // The desktop app keeps its own: it cannot run the server's `check`, and may run without a server.
   const savedPath = path.join(
     yield* HostProcess.HomeDirectory,
-    ".t3",
+    ".yamare",
     `${check === undefined ? "desktop-" : ""}managed-policy.jwt`,
   );
   const verify = Effect.fnUntraced(function* (token: string) {
@@ -268,7 +268,7 @@ export const resolveRemotePolicy = Effect.fn("resolveRemotePolicy")(function* (
 
 /** Where a configuration profile's managed preferences land on macOS. */
 export const MACOS_MANAGED_PREFERENCES_PATH =
-  "/Library/Managed Preferences/com.t3tools.t3code.plist";
+  "/Library/Managed Preferences/io.github.richardamare.yamare.plist";
 const WINDOWS_POLICY_SUBKEY = "SOFTWARE\\Policies\\T3Tools\\T3Code";
 /**
  * The registry key Group Policy and Intune write to on Windows. It holds either the Group Policy

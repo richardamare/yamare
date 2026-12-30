@@ -69,8 +69,20 @@ describe("DesktopEnvironment", () => {
       );
       const production = yield* makeEnvironment();
 
-      assert.equal(development.stateDir, "/Users/alice/.t3/dev");
-      assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
+      assert.equal(development.stateDir, "/Users/alice/.yamare/dev");
+      assert.equal(production.stateDir, "/Users/alice/.yamare/userdata");
+    }),
+  );
+
+  it.effect("keeps a launch from Nightly away from the original profile", () =>
+    Effect.gen(function* () {
+      for (const inherited of ["~/.t3", "/Users/alice/.t3/", "/Users/alice/.t3/userdata"]) {
+        const app = yield* makeEnvironment({ isPackaged: true }, { T3CODE_HOME: inherited });
+        assert.equal(app.stateDir, "/Users/alice/.yamare/userdata");
+        assert.equal(app.displayName, "Yamare");
+        assert.equal(app.appUserModelId, "io.github.richardamare.yamare");
+        assert.isTrue(Option.isNone(app.configuredT3Home));
+      }
     }),
   );
 
