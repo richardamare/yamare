@@ -297,6 +297,11 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(existing)) return;
       const row = existing.value;
       if (event.type === "project.deleted") {
+        const { projectId } = event.payload;
+        yield* Effect.all([
+          sql`DELETE FROM yamare_project_spaces WHERE project_id = ${projectId}`,
+          sql`DELETE FROM yamare_project_context_deliveries WHERE project_id = ${projectId}`,
+        ]).pipe(mapError("apply"));
         return yield* upsertRow({
           ...row,
           deletedAt: event.payload.deletedAt,

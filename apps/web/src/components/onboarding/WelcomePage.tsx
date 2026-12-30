@@ -164,6 +164,7 @@ export function WelcomePage({
   const agentReady = readyCount > 0;
   // Projects and the phone wait for an agent, unless Settings opened the page to import projects.
   const projectsOpen = agentReady || reviewProjects;
+  const offerImport = reviewProjects || onCancel !== undefined;
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   // The same access Settings → Sharing & access checks.
@@ -182,7 +183,7 @@ export function WelcomePage({
   );
   // Agent history is read only after the user asks: a saved selection or the Settings import shortcut.
   const [scanRequested, setScanRequested] = useState(
-    () => storedSelection !== null || reviewProjects,
+    () => (offerImport && storedSelection !== null) || reviewProjects,
   );
   const scans = useProjectScans(scanRequested ? [environmentId] : []);
   // The page keeps its own copy, so a failed write (a full quota) cannot undo a choice.
@@ -334,7 +335,16 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
-            {projectsOpen ? (
+            {projectsOpen && !offerImport ? (
+              <WelcomeSection title={gt`Projects`}>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  <T>
+                    Start with an empty workspace. Next, create a project or choose a folder and set
+                    up your coordinator.
+                  </T>
+                </p>
+              </WelcomeSection>
+            ) : projectsOpen ? (
               <div id={`projects:${environmentId}`}>
                 {scanRequested ? (
                   <ProjectsSection

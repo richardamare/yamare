@@ -2,7 +2,10 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { deadlineAfter } from "@t3tools/client-runtime/clock";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { useProjectSpace } from "~/yamare/projectSpace";
+import { restoreTaskDock } from "~/yamare/workspace";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -78,18 +81,40 @@ function IndexDraftLanding() {
   });
   const mostRecentProject = waitingForPrimary && !timedOut ? null : homeProject;
   const attempt = startState.retryRequest;
+  const projectRef = mostRecentProject
+    ? scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id)
+    : null;
+  const space = useProjectSpace(projectRef);
+  // An unavailable host must not hold up the offline drafts screen.
+  const loadingSpace = projectRef !== null && space.data === null && !space.error;
+  const spaceTimeout = useDeadlinePassed(loadingSpace ? deadline : null);
+  const coordinator = space.data?.coordinatorThreadId ?? null;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the coordinator or draft once the home project and its saved role finish loading
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
     if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
       return;
     }
-    const projectRef = scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id);
-    if (readProject(projectRef) === null) {
+    if (
+      projectRef === null ||
+      (loadingSpace && !spaceTimeout) ||
+      readProject(projectRef) === null
+    ) {
       return;
     }
     startedAttemptRef.current = attempt;
+    if (coordinator !== null && space.data?.projectId === projectRef.projectId) {
+      restoreTaskDock(projectRef);
+      void router
+        .navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(projectRef.environmentId, coordinator)),
+          replace: true,
+        })
+        .catch(() => setStartState((state) => ({ ...state, failed: true })));
+      return;
+    }
     void handleNewThread(readNewThreadProjectRef(projectRef), { replace: true })
       .then((opened) => {
         if (opened === null) {
@@ -99,7 +124,17 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [
+    attempt,
+    coordinator,
+    handleNewThread,
+    loadingSpace,
+    mostRecentProject,
+    projectRef,
+    router,
+    space.data?.projectId,
+    spaceTimeout,
+  ]);
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

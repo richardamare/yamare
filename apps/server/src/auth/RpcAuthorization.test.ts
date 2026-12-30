@@ -56,6 +56,13 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("lets readers see a project space but only operators change what steers its agents", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.getProjectSpace)).toBe(AuthOrchestrationReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.saveProjectSpace)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+  });
+
   it("lets only a session that operates threads approve sending a feedback report", () => {
     // Guest links have no RPC session, and read-only sessions lack this scope.
     expect(requiredScopeForRpcMethod(WS_METHODS.agentFeedbackAnswerRequest)).toBe(

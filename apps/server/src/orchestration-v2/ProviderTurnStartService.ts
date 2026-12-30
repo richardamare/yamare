@@ -62,6 +62,7 @@ import { withTurnStartLeases, withTurnStartReservation } from "../workspace/work
 import { projectFolders } from "../workspace/WorkspaceFolders.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
+import * as ProjectSpaces from "../project/ProjectSpaces.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -103,6 +104,7 @@ import {
   deliverContextHandoffs,
   groupedCommandName,
   isSlashCommandMessage,
+  quoteSlashCommands,
   scheduledResponseContext,
   withInlineContext,
 } from "./ContextHandoffDelivery.ts";
@@ -538,6 +540,7 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | GitWorkflowService.GitWorkflowService
   | ProjectService.ProjectService
+  | ProjectSpaces.ProjectSpaces
   | ProjectStore.ProjectStoreV2
   | ProjectSetupScriptRunner.ProjectSetupScriptRunner
   | ProviderAuthService.ProviderAuthService
@@ -560,6 +563,7 @@ export const layer: Layer.Layer<
     const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
     const path = yield* Path.Path;
     const projects = yield* ProjectStore.ProjectStoreV2;
+    const projectSpaces = yield* ProjectSpaces.ProjectSpaces;
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     // Optional so the orchestration core keeps running without the provider registry in tests.
     const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
@@ -2354,6 +2358,21 @@ export const layer: Layer.Layer<
       ]
         .filter((part) => part !== "")
         .join("\n\n");
+      // A failed read stops the start: the agent would otherwise act without the user's instructions.
+      const projectContext = yield* projectSpaces.turnContext({
+        projectId: projection.thread.projectId,
+        threadId: projection.thread.id,
+        quote: session.driver === "antigravity" ? quoteSlashCommands : (text) => text,
+      });
+      const undeliveredProjectContext = (target: OrchestrationV2ProviderThread) =>
+        slashCommand
+          ? Effect.succeed("")
+          : projectSpaces.undelivered({
+              projectId: projection.thread.projectId,
+              providerThreadId: providerThread.id,
+              nativeThreadId: target.nativeThreadRef?.nativeId ?? undefined,
+              context: projectContext,
+            });
       const tokenCap = yield* handoffTokenCapConfig.pipe(
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
       );
@@ -2567,7 +2586,7 @@ export const layer: Layer.Layer<
               ...loadedProviderThread,
               contextUsage: compactedBy === undefined ? handoffUsage : null,
             };
-            return handoffBudget({
+            const available = handoffBudget({
               tokenCap,
               modelContextWindow,
               userText: turnContext === "" ? userText : `${turnContext}\n\n${userText}`,
@@ -2578,6 +2597,10 @@ export const layer: Layer.Layer<
                   ? yield* nativeContextEstimate(budgetProviderThread, compactedBy)
                   : 0,
             });
+            const reserved = estimateTextTokens(
+              yield* undeliveredProjectContext(loadedProviderThread),
+            );
+            return Math.max(0, available - reserved);
           }),
         };
       };
@@ -3793,7 +3816,7 @@ export const layer: Layer.Layer<
             ),
             ...(pendingSideChatHandoff === undefined ? [] : [pendingSideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, turnContext]
+          const conversationContext = [delivery.context, sideChatContext, turnContext]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -3807,6 +3830,15 @@ export const layer: Layer.Layer<
                   (missed) =>
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
+          // Project context alone does not turn a native resume into a prompt; the next one has it.
+          const projectContextText =
+            compact ||
+            (turnInput.resume && conversationContext === "" && missedAttachments.length === 0)
+              ? ""
+              : yield* undeliveredProjectContext(targetThread);
+          const context = [projectContextText, conversationContext]
+            .filter((part) => part !== "")
+            .join("\n\n");
           // Like pending history, pending images need a prompt; native resume carries none.
           const prompted = context !== "" || missedAttachments.length > 0;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
@@ -3916,6 +3948,26 @@ export const layer: Layer.Layer<
               if (promptDroppedOnTerminal) return;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
+              if (projectContextText !== "" && !ranBareCommand && nativeThreadId != null) {
+                yield* projectSpaces
+                  .recordDelivery({
+                    projectId: projection.thread.projectId,
+                    threadId: projection.thread.id,
+                    providerThreadId: providerThread.id,
+                    nativeThreadId,
+                    runId: run.id,
+                    attemptId: attempt.id,
+                    key: projectContext.key,
+                    startedAt: now,
+                  })
+                  .pipe(
+                    Effect.catchCause(() =>
+                      Effect.logWarning("Failed to record accepted project context delivery", {
+                        runId: run.id,
+                      }),
+                    ),
+                  );
+              }
               yield* Effect.forEach(
                 [
                   ...(ranBareCommand ? [] : [delivery.delivered]),
@@ -4080,9 +4132,12 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      const carriesProjectContext =
+        (yield* undeliveredProjectContext(runningProviderThread)) !== "";
+      const deliverySession =
+        carriesPendingContext || carriesProjectContext
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       // Read last, so a steer edited or cancelled during startup is not sent as it was.
       const alone = { steers: [], promptText: userText, attachments: promptAttachments };
       const prompt =

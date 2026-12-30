@@ -72,6 +72,13 @@ jobs:
         run: |
           vp exec --filter @t3tools/web -- playwright install --with-deps chromium
           vp run check:web-bundle
+      - name: Test first launch, project selection and the sidebar
+        working-directory: apps/web
+        run: >-
+          vp test run --project browser --maxWorkers=2
+          src/components/onboarding/WelcomePage.agents.browser.test.tsx
+          src/components/onboarding/WelcomePage.import.browser.test.tsx
+          src/components/Sidebar.browser.test.tsx
 
   desktop:
     name: ${{ matrix.name }}

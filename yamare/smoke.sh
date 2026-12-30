@@ -9,7 +9,7 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
-check=(node scripts/smoke-desktop-app.ts --empty --artifacts-dir "${YAMARE_SMOKE_DIR:-$tmp/artifacts}")
+check=(node scripts/smoke-desktop-app.ts --empty --projects --artifacts-dir "${YAMARE_SMOKE_DIR:-$tmp/artifacts}")
 case "${1:?expected mac, linux or win}" in
   mac)
     hdiutil attach -nobrowse -readonly -mountpoint "$tmp/mount" release/*.dmg >/dev/null

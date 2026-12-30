@@ -1,0 +1,183 @@
+import * as Schema from "effect/Schema";
+
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+
+// Every turn that needs the project context gets all of it, so these bounds also cap the prompt.
+export const PROJECT_SPACE_INSTRUCTIONS_MAX_CHARS = 16_000;
+export const PROJECT_SPACE_ASSISTANT_INSTRUCTIONS_MAX_CHARS = 4_000;
+/** Titles and text of every knowledge document together. */
+export const PROJECT_SPACE_KNOWLEDGE_MAX_TOTAL_CHARS = 40_000;
+export const PROJECT_SPACE_KNOWLEDGE_MAX_DOCUMENTS = 50;
+export const PROJECT_SPACE_MAX_ASSISTANTS = 20;
+export const PROJECT_SPACE_MAX_TASKS = 500;
+export const PROJECT_SPACE_TITLE_MAX_CHARS = 200;
+export const PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS = 4_000;
+
+const ItemId = TrimmedNonEmptyString.check(Schema.isMaxLength(100));
+const Title = TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_SPACE_TITLE_MAX_CHARS));
+const Timestamp = IsoDateTime.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/),
+  Schema.makeFilter((value) => !Number.isNaN(Date.parse(value)) || "Expected a real date and time"),
+);
+
+const hasUnique = <A>(key: (item: A) => string, label: string) =>
+  Schema.makeFilter(
+    (items: ReadonlyArray<A>) =>
+      new Set(items.map(key)).size === items.length || `Expected every ${label} to be unique`,
+  );
+
+export const ProjectSpaceKnowledge = Schema.Struct({
+  id: ItemId,
+  title: Title,
+  text: Schema.String.check(Schema.isMaxLength(PROJECT_SPACE_KNOWLEDGE_MAX_TOTAL_CHARS)),
+});
+export type ProjectSpaceKnowledge = typeof ProjectSpaceKnowledge.Type;
+
+export const ProjectSpaceAssistant = Schema.Struct({
+  threadId: ThreadId,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(100)),
+  instructions: Schema.String.check(
+    Schema.isMaxLength(PROJECT_SPACE_ASSISTANT_INSTRUCTIONS_MAX_CHARS),
+  ),
+  color: Schema.String.check(Schema.isMaxLength(32)),
+});
+export type ProjectSpaceAssistant = typeof ProjectSpaceAssistant.Type;
+
+export const ProjectSpaceTaskStatus = Schema.Literals([
+  "Idea",
+  "To Do",
+  "In Progress",
+  "Needs You",
+  "To Verify",
+  "Done",
+  "Cancelled",
+]);
+export type ProjectSpaceTaskStatus = typeof ProjectSpaceTaskStatus.Type;
+
+/** A record the user keeps. Nothing on the server runs it or changes its status. */
+export const ProjectSpaceTask = Schema.Struct({
+  id: ItemId,
+  title: Title,
+  description: Schema.String.check(Schema.isMaxLength(PROJECT_SPACE_TASK_DESCRIPTION_MAX_CHARS)),
+  status: ProjectSpaceTaskStatus,
+  threadId: Schema.NullOr(ThreadId),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type ProjectSpaceTask = typeof ProjectSpaceTask.Type;
+
+export const ProjectSpaceContent = Schema.Struct({
+  instructions: Schema.String.check(Schema.isMaxLength(PROJECT_SPACE_INSTRUCTIONS_MAX_CHARS)),
+  knowledge: Schema.Array(ProjectSpaceKnowledge).check(
+    Schema.isMaxLength(PROJECT_SPACE_KNOWLEDGE_MAX_DOCUMENTS),
+    hasUnique((document) => document.id, "knowledge id"),
+    Schema.makeFilter(
+      (documents) =>
+        documents.reduce((sum, { title, text }) => sum + title.length + text.length, 0) <=
+          PROJECT_SPACE_KNOWLEDGE_MAX_TOTAL_CHARS ||
+        `Expected at most ${PROJECT_SPACE_KNOWLEDGE_MAX_TOTAL_CHARS} characters of knowledge in total`,
+    ),
+  ),
+  coordinatorThreadId: Schema.NullOr(ThreadId),
+  assistants: Schema.Array(ProjectSpaceAssistant).check(
+    Schema.isMaxLength(PROJECT_SPACE_MAX_ASSISTANTS),
+    hasUnique((assistant) => assistant.threadId, "assistant thread"),
+  ),
+  tasks: Schema.Array(ProjectSpaceTask).check(
+    Schema.isMaxLength(PROJECT_SPACE_MAX_TASKS),
+    hasUnique((task) => task.id, "task id"),
+  ),
+});
+export type ProjectSpaceContent = typeof ProjectSpaceContent.Type;
+
+export const ProjectSpace = Schema.Struct({
+  projectId: ProjectId,
+  /** 0 until the first save. */
+  revision: NonNegativeInt,
+  updatedAt: Schema.NullOr(IsoDateTime),
+  ...ProjectSpaceContent.fields,
+});
+export type ProjectSpace = typeof ProjectSpace.Type;
+
+export const ProjectSpaceGetInput = Schema.Struct({ projectId: ProjectId });
+export type ProjectSpaceGetInput = typeof ProjectSpaceGetInput.Type;
+
+/** Replaces all five editable fields, if `expectedRevision` is still the stored revision. */
+export const ProjectSpaceSaveInput = Schema.Struct({
+  projectId: ProjectId,
+  expectedRevision: NonNegativeInt,
+  ...ProjectSpaceContent.fields,
+});
+export type ProjectSpaceSaveInput = typeof ProjectSpaceSaveInput.Type;
+
+export class ProjectSpaceNotFoundError extends Schema.TaggedError<ProjectSpaceNotFoundError>()(
+  "ProjectSpaceNotFoundError",
+  { projectId: ProjectId },
+) {
+  override get message(): string {
+    return "This project no longer exists.";
+  }
+}
+
+export class ProjectSpaceConflictError extends Schema.TaggedError<ProjectSpaceConflictError>()(
+  "ProjectSpaceConflictError",
+  { projectId: ProjectId, expectedRevision: NonNegativeInt, currentRevision: NonNegativeInt },
+) {
+  override get message(): string {
+    return "This project was changed somewhere else. Reload it and try again.";
+  }
+}
+
+export class ProjectSpaceInvalidThreadError extends Schema.TaggedError<ProjectSpaceInvalidThreadError>()(
+  "ProjectSpaceInvalidThreadError",
+  {
+    projectId: ProjectId,
+    threadId: ThreadId,
+    /** `child-thread`: a subagent or delegated thread cannot be the coordinator or an assistant. */
+    reason: Schema.Literals(["not-in-project", "child-thread", "duplicate-role"]),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not-in-project":
+        return `Thread ${this.threadId} is not in this project.`;
+      case "child-thread":
+        return `Thread ${this.threadId} belongs to another thread, so it cannot have a project role.`;
+      case "duplicate-role":
+        return `Thread ${this.threadId} cannot be both the coordinator and an assistant.`;
+    }
+  }
+}
+
+export class ProjectSpaceStorageError extends Schema.TaggedError<ProjectSpaceStorageError>()(
+  "ProjectSpaceStorageError",
+  {
+    projectId: ProjectId,
+    operation: Schema.Literals(["read", "save"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return `Could not ${this.operation} the project's instructions and knowledge.`;
+  }
+}
+
+export const ProjectSpaceGetError = Schema.Union([
+  ProjectSpaceNotFoundError,
+  ProjectSpaceStorageError,
+]);
+export type ProjectSpaceGetError = typeof ProjectSpaceGetError.Type;
+
+export const ProjectSpaceSaveError = Schema.Union([
+  ProjectSpaceNotFoundError,
+  ProjectSpaceConflictError,
+  ProjectSpaceInvalidThreadError,
+  ProjectSpaceStorageError,
+]);
+export type ProjectSpaceSaveError = typeof ProjectSpaceSaveError.Type;

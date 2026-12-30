@@ -1,3 +1,4 @@
+import { WorkspaceSurfaces } from "~/yamare/WorkspaceSurfaces";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
@@ -520,6 +521,7 @@ export function AppSidebarLayout({
           </>
         ) : null}
         {children}
+        {showSidebar && <WorkspaceSurfaces />}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />

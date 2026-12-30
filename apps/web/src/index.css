@@ -2092,6 +2092,45 @@ code {
 }
 
 /* Window drag region (frameless titlebar) */
+/* The native chat controls are fixed to the viewport. Keep them over the chat column. */
+@media (width >= 64rem) {
+  [data-slot="sidebar-wrapper"]:has(> [data-yamare-tasks]) {
+    --yamare-dock-width: clamp(20rem, 35vw, 36rem);
+    --workspace-controls-right: calc(var(--yamare-dock-width) + 0.75rem);
+  }
+  [data-slot="sidebar-wrapper"]:has(> [data-yamare-tasks="wide"]) {
+    --yamare-dock-width: min(48vw, 50rem);
+  }
+}
+
+@media (width < 64rem) {
+  [data-slot="sidebar-wrapper"]:has(> [data-yamare-tasks]) [data-workspace-titlebar-controls] {
+    visibility: hidden;
+  }
+}
+
+/* Keep the user's theme and tint its sidebar with two low-opacity washes. */
+[data-app-sidebar] [data-slot="sidebar-inner"] {
+  background-image:
+    radial-gradient(
+      ellipse at 0% 3%,
+      color-mix(in srgb, var(--info) 8%, transparent),
+      transparent 68%
+    ),
+    radial-gradient(
+      ellipse at 60% 100%,
+      color-mix(in srgb, var(--success) 6%, transparent),
+      transparent 65%
+    );
+  --contrast-sidebar-row-hover: color-mix(in srgb, var(--sidebar-foreground) 4%, transparent);
+  --contrast-sidebar-row-selected: color-mix(in srgb, var(--sidebar-foreground) 7%, transparent);
+}
+
+[data-yamare-shelf] [data-slot="sidebar-menu-button"] {
+  font-weight: 400;
+  color: color-mix(in srgb, var(--sidebar-foreground) 88%, transparent);
+}
+
 .drag-region {
   -webkit-app-region: drag;
 }

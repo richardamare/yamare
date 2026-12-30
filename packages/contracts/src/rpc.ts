@@ -541,6 +541,13 @@ import {
   SourceControlSignInPrompt,
   SourceControlSignInResult,
 } from "./sourceControl.ts";
+import {
+  ProjectSpace,
+  ProjectSpaceGetError,
+  ProjectSpaceGetInput,
+  ProjectSpaceSaveError,
+  ProjectSpaceSaveInput,
+} from "./projectSpace.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
@@ -555,6 +562,8 @@ export const WS_METHODS = {
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
+  getProjectSpace: "projectSpace.get",
+  saveProjectSpace: "projectSpace.save",
   threadsMoveWorkspace: "threads.moveWorkspace",
 
   shellOpenInEditor: "shell.openInEditor",
@@ -1896,6 +1905,18 @@ const WsProjectsCreateNewRpc = Rpc.make(WS_METHODS.projectsCreateNew, {
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsGetProjectSpaceRpc = Rpc.make(WS_METHODS.getProjectSpace, {
+  payload: ProjectSpaceGetInput,
+  success: ProjectSpace,
+  error: Schema.Union([ProjectSpaceGetError, EnvironmentAuthorizationError]),
+});
+
+const WsSaveProjectSpaceRpc = Rpc.make(WS_METHODS.saveProjectSpace, {
+  payload: ProjectSpaceSaveInput,
+  success: ProjectSpace,
+  error: Schema.Union([ProjectSpaceSaveError, EnvironmentAuthorizationError]),
+});
+
 const WsProjectsCreateFromThreadRpc = Rpc.make(WS_METHODS.projectsCreateFromThread, {
   payload: ProjectCreateFromThreadInput,
   success: ProjectCreateFromThreadResult,
@@ -2990,6 +3011,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsEnsureScratchRpc,
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,
+  WsGetProjectSpaceRpc,
+  WsSaveProjectSpaceRpc,
   WsThreadsMoveWorkspaceRpc,
   WsProjectsWriteFileRpc,
   WsProjectsMutateRpc,

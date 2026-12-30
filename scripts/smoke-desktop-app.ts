@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-timers -- standalone script with no Effect runtime: spawns the packaged app, prints progress, uses plain deadlines
-// Launches a packaged desktop app against a seeded T3 home, opens a thread, and checks its
-// messages render. Release jobs run it so a build whose backend or bundle cannot start fails
-// before it is published.
+// Exercise the packaged app in a disposable home. The Yamare path starts empty and never
+// signs in or sends a prompt. The earlier synthetic fixture remains available separately.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -21,11 +20,13 @@ const { values } = NodeUtil.parseArgs({
   options: {
     executable: { type: "string" },
     empty: { type: "boolean", default: false },
+    projects: { type: "boolean", default: false },
     // An unpackaged app directory for a plain Electron executable, as PR CI runs it.
     app: { type: "string" },
     "artifacts-dir": { type: "string" },
   },
 });
+if (values.projects && !values.empty) throw new Error("--projects requires --empty");
 const executable = values.executable;
 if (!executable)
   throw new Error(
@@ -120,6 +121,58 @@ try {
         .waitFor({ timeout: STEP_TIMEOUT_MS });
       if ((await page.locator("li[data-thread-item]").count()) !== 0) {
         throw new Error("An empty Yamare profile unexpectedly contains threads");
+      }
+      if (values.projects) {
+        // Set up later works on clean CI runners where no provider is installed.
+        const button = (name: string) => page.getByRole("button", { name, exact: true });
+        const timeout = { timeout: STEP_TIMEOUT_MS };
+        step = "finishing setup without importing sessions";
+        const start = page
+          .getByRole("button", { name: /^(Start|Start without an agent)$/ })
+          .first();
+        const create = button("Create a project");
+        await start.or(create).first().waitFor(timeout);
+        if (!(await create.isVisible())) await start.click(timeout);
+        await create.click(timeout);
+        step = "adding a local project";
+        const project = NodePath.join(home, "workspace");
+        NodeFS.mkdirSync(project);
+        await page.getByLabel("Project name", { exact: true }).fill("Yamare smoke", timeout);
+        await button("Existing folder").click(timeout);
+        await page.getByLabel("Project folder", { exact: true }).fill(project, timeout);
+        await button("Open project").click(timeout);
+        step = "saving instructions and project knowledge";
+        await page.getByLabel("Coordinator conversation").selectOption("none", timeout);
+        const instructions = page.locator('textarea[aria-label="Project instructions"]');
+        await instructions.fill("Evidence before completion", timeout);
+        await button("Add text").click(timeout);
+        await page.getByLabel("Document title").fill("Reference note", timeout);
+        await page.getByLabel("Document text").fill("Local and isolated", timeout);
+        await button("Save changes").click(timeout);
+        await page.getByRole("dialog").waitFor({ state: "hidden", ...timeout });
+        step = "creating an owner task without running a provider";
+        await button("Tasks").click(timeout);
+        await button("My tasks").click(timeout);
+        await button("Add a task").click(timeout);
+        await page.getByLabel("Task title").fill("Review launch", timeout);
+        await button("Save task").click(timeout);
+        const dock = page.getByRole("complementary", { name: "Project tasks" });
+        await dock.getByText("Review launch", { exact: true }).waitFor(timeout);
+        await button("Close tasks").click(timeout);
+        step = "reopening the project and reading its saved data";
+        await button("Project instructions").click(timeout);
+        if ((await instructions.inputValue(timeout)) !== "Evidence before completion") {
+          throw new Error("Project instructions were lost");
+        }
+        await button("Reference note").click(timeout);
+        if ((await page.getByLabel("Document text").inputValue(timeout)) !== "Local and isolated") {
+          throw new Error("The project reference was lost");
+        }
+        await page.keyboard.press("Escape");
+        await button("Tasks").click(timeout);
+        await button("My tasks").click(timeout);
+        await dock.getByText("Review launch", { exact: true }).waitFor(timeout);
+        console.log("Created and reopened project instructions, knowledge and a task.");
       }
     } else {
       step = `finding "${THREAD_TITLE}" in the sidebar`;

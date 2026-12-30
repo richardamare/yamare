@@ -406,8 +406,9 @@ it("signs in to Claude Code with a pasted code, opening claude.ai only when aske
   });
   expect(pageText()).toContain("You're set. 1 agent ready.");
   expect(pageText()).toContain("Max plan");
-  // Projects open once an agent is ready.
-  expect(pageText()).toContain("Bring in your projects");
+  // A new workspace starts empty even when an agent has previous conversations.
+  expect(pageText()).toContain("Start with an empty workspace");
+  expect(pageText()).not.toContain("Find my projects");
   expect(state.openExternal).toHaveBeenCalledOnce();
 });
 

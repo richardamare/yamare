@@ -319,7 +319,7 @@ async function mountWelcome({ findProjects = true } = {}) {
   const screen = stack.use(
     await render(
       <RegistryContext.Provider value={appAtomRegistry}>
-        <WelcomePage environmentId={primaryId} onDone={state.onDone} />
+        <WelcomePage environmentId={primaryId} onDone={state.onDone} onCancel={() => {}} />
       </RegistryContext.Provider>,
     ),
   );

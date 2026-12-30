@@ -1,3 +1,6 @@
+import { showWorkspaceDialog } from "~/yamare/workspace";
+import { SidebarSectionHeader as WorkspaceSectionHeader } from "~/yamare/SidebarSectionHeader";
+import { WorkspaceSidebar } from "~/yamare/WorkspaceSidebar";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -1240,6 +1243,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
   const scopeGroups = pickableProjectGroups(projectGroups);
+  const [threadsOpen, setThreadsOpen] = useState(true);
   const resolveProjectScope = (keys: readonly string[]) =>
     resolveSidebarProjectScope({
       groups: projectGroups,
@@ -3897,7 +3901,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
-            {scopedProjectGroups.length > 0 && !showEmptyState ? (
+            {scopedProjectGroups.length > 1 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
                 <SharedTooltipTrigger
                   label={<T>Show all projects</T>}
@@ -3929,6 +3933,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {showThreadList && (
+            <WorkspaceSidebar
+              groups={scopeGroups}
+              selected={scopedProjectGroups}
+              route={routeThreadRef}
+              primary={primaryEnvironmentId}
+              onScope={setProjectScopeKeys}
+              onNewThread={startThreadInProjectFolder}
+              onSettings={openProjectSettings}
+            />
+          )}
           {showRecentSearches ? (
             <>
               <SidebarRecentSearches
@@ -4016,7 +4031,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   </span>
                   <button
                     type="button"
-                    onClick={openAddProjectCommandPalette}
+                    onClick={() =>
+                      primaryEnvironmentId
+                        ? showWorkspaceDialog({ kind: "new", environmentId: primaryEnvironmentId })
+                        : openAddProjectCommandPalette()
+                    }
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                   >
                     <PlusIcon className="-mx-0.5 size-3" />
@@ -4060,7 +4079,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               )}
             </div>
           ) : null}
-          {showThreadList ? (
+          {showThreadList && projects.length > 0 && !showEmptyState && (
+            <WorkspaceSectionHeader
+              title={gt`Threads`}
+              open={threadsOpen}
+              onToggle={() => setThreadsOpen(!threadsOpen)}
+            />
+          )}
+          {showThreadList && threadsOpen ? (
             <DndContext
               sensors={dndSensors}
               autoScroll={rowsAtRest ? false : SIDEBAR_AUTO_SCROLL}

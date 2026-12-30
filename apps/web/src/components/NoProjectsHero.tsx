@@ -2,7 +2,7 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { T, useGT } from "gt-react";
 import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
 
-import { openCommandPalette } from "../commandPaletteBus";
+import { showWorkspaceDialog } from "~/yamare/workspace";
 import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -34,14 +34,19 @@ export function NoProjectsHero() {
                 <T>What should we work on?</T>
               </EmptyTitle>
               <EmptyDescription>
-                {scratchTargetEnvironmentId === null
-                  ? gt`Add a project to start your first thread.`
-                  : gt`Add a project, or start without one.`}
+                <T>Set up a project with shared instructions, reference files and a coordinator.</T>
               </EmptyDescription>
               <div className="mt-6 flex justify-center gap-2">
-                <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
+                <Button
+                  size="sm"
+                  disabled={!primaryEnvironmentId}
+                  onClick={() =>
+                    primaryEnvironmentId &&
+                    showWorkspaceDialog({ kind: "new", environmentId: primaryEnvironmentId })
+                  }
+                >
                   <PlusIcon className="size-4" />
-                  <T>Add project</T>
+                  <T>Create a project</T>
                 </Button>
                 {scratchTargetEnvironmentId === null ? null : (
                   <Button

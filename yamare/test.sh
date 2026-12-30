@@ -7,14 +7,17 @@ tests=(
   apps/desktop/src/updates/
   apps/server/src/telemetry/AnalyticsService.test.ts
   apps/server/src/triage/
+  apps/server/src/auth/RpcAuthorization.test.ts
+  apps/server/src/persistence/YamareMigrations.test.ts
+  apps/server/src/project/ProjectContextTurns.test.ts
+  apps/server/src/project/ProjectSpaces.test.ts
+  packages/client-runtime/src/threadRowLayout.test.ts
+  packages/client-runtime/src/yamare/
+  packages/shared/src/sidebarRowLayout.test.ts
   apps/web/src/lib/bootError.test.ts
   apps/web/src/components/desktopUpdate.logic.test.ts
   packages/shared/src/cliRelease.test.ts
   scripts/build-desktop-artifact.test.ts
   scripts/check-changed.test.ts
 )
-# Include every project and worker test added under the product-specific directories.
-while IFS= read -r -d '' file; do
-  tests+=("$file")
-done < <(git ls-files -z -- '*/**/yamare/**/*.test.ts' '*/**/projectSpace/*.test.ts' '*/**/ProjectSpace*.test.ts')
 vp test run --maxWorkers=2 "${tests[@]}"
