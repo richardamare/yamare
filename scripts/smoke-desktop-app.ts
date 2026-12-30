@@ -174,6 +174,23 @@ try {
         await button("My tasks").click(timeout);
         await dock.getByText("Review launch", { exact: true }).waitFor(timeout);
         console.log("Created and reopened project instructions, knowledge and a task.");
+        step = "creating a local repository with an app-authored root commit";
+        await button("Close tasks").click(timeout);
+        await button("New project").first().click(timeout);
+        await page.getByLabel("Project name", { exact: true }).fill("Yamare fresh", timeout);
+        await button("New folder").click(timeout);
+        await button("Create project").click(timeout);
+        await page.getByLabel("Coordinator conversation").waitFor(timeout);
+        const workspace = NodePath.join(t3Home, "projects", "yamare-fresh");
+        const identity = NodeChildProcess.execFileSync(
+          "git",
+          ["-C", workspace, "log", "-1", "--format=%an %ae %G?"],
+          { encoding: "utf8", timeout: 10_000 },
+        ).trim();
+        if (identity !== "Yamare yamare@localhost N")
+          throw new Error("Missing the expected local project scaffold");
+        await page.keyboard.press("Escape");
+        console.log("Created the local project without asking for Git credentials.");
       }
     } else {
       step = `finding "${THREAD_TITLE}" in the sidebar`;

@@ -1,4 +1,4 @@
-import { YAMARE } from "@t3tools/shared/yamare";
+import { isUpstreamProfile, YAMARE } from "@t3tools/shared/yamare";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   buildEnvironmentCaptureCommand,
@@ -345,9 +345,9 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 });
 
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
-  const { join, resolve } = yield* Path.Path;
-  if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, YAMARE.home);
-  }
-  return resolve(yield* expandHomePath(raw.trim()));
+  const { join, resolve, relative } = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  if (!raw?.trim()) return join(home, YAMARE.home);
+  const requested = resolve(yield* expandHomePath(raw.trim()));
+  return isUpstreamProfile(relative(home, requested)) ? join(home, YAMARE.home) : requested;
 });

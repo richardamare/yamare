@@ -574,7 +574,16 @@ const make = Effect.gen(function* () {
       .execute({
         operation: "ManagedProjectFolders.commit",
         cwd,
-        args: ["commit", "--message", "Initial commit"],
+        // This local template belongs to the app. It needs a root commit for worktrees
+        // before any person has authored work. Keep their Git identity and signing settings
+        // untouched for all subsequent commits and for existing repositories.
+        args: ["commit", "--no-gpg-sign", "--message", "Initial commit"],
+        env: {
+          GIT_AUTHOR_NAME: "Yamare",
+          GIT_AUTHOR_EMAIL: "yamare@localhost",
+          GIT_COMMITTER_NAME: "Yamare",
+          GIT_COMMITTER_EMAIL: "yamare@localhost",
+        },
         allowNonZeroExit: true,
         timeoutMs: 30_000,
       })

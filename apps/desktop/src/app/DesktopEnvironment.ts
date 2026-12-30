@@ -1,4 +1,4 @@
-import { YAMARE } from "@t3tools/shared/yamare";
+import { isUpstreamProfile, YAMARE } from "@t3tools/shared/yamare";
 import type {
   DesktopAppBranding,
   DesktopAppStageLabel,
@@ -166,13 +166,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     joinPath: path.join,
     t3Home: config.t3Home,
   });
-  // An agent started by the original app can pass down its live home.
-  const original = path.join(homeDirectory, ".t3");
-  const requested = path.resolve(requestedBase);
-  const inherited =
-    requested === original ||
-    requested === path.join(original, "userdata") ||
-    requested.startsWith(path.join(original, "userdata") + path.sep);
+  const inherited = isUpstreamProfile(path.relative(homeDirectory, path.resolve(requestedBase)));
   const baseDir = inherited ? path.join(homeDirectory, YAMARE.home) : requestedBase;
   const t3Home = inherited ? Option.none<string>() : config.t3Home;
   const rootDir = path.resolve(input.dirname, "../../..");

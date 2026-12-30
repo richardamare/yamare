@@ -16,10 +16,15 @@ const TERMINATE_GRACE_MS = 5_000;
 
 function t3Home() {
   const raw = (process.env.T3CODE_HOME || "").trim();
-  if (raw === "") return path.join(os.homedir(), ".t3");
-  if (raw === "~") return os.homedir();
-  if (raw.startsWith("~/") || raw.startsWith("~\\")) return path.join(os.homedir(), raw.slice(2));
-  return path.resolve(raw);
+  const home = os.homedir();
+  const fallback = path.join(home, ".yamare");
+  if (raw === "") return fallback;
+  if (raw === "~") return home;
+  const requested =
+    raw.startsWith("~/") || raw.startsWith("~\\")
+      ? path.join(home, raw.slice(2))
+      : path.resolve(raw);
+  return /^\.t3(?:[\\/]|$)/i.test(path.relative(home, requested)) ? fallback : requested;
 }
 
 const isTransient = (status) => status === 408 || status === 429 || status >= 500;
@@ -80,7 +85,8 @@ const executable = (dir) => path.join(dir, process.platform === "win32" ? "t3.ex
 async function install(dir, key) {
   const archive = `t3-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
   const base = (
-    process.env.T3CODE_RELEASE_BASE_URL || "https://github.com/pingdotgg/t3code/releases/download"
+    process.env.T3CODE_RELEASE_BASE_URL ||
+    "https://github.com/richardamare/yamare/releases/download"
   ).replace(/\/+$/, "");
   const sums = await (await get(`${base}/v${version}/SHA256SUMS`)).text();
   const expected = /^([0-9a-f]{64})\s+\*?(.+)$/im;
@@ -179,8 +185,8 @@ async function main() {
   const key = `${process.platform}-${process.arch}`;
   if (!SUPPORTED.includes(key)) {
     throw new Error(
-      `no T3 Code CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).\n` +
-        "The desktop app is at https://github.com/pingdotgg/t3code/releases",
+      `no Yamare CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).\n` +
+        "The desktop app is at https://github.com/richardamare/yamare/releases",
     );
   }
   const dir = path.join(t3Home(), "runtime", "versions", version);

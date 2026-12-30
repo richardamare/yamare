@@ -533,8 +533,14 @@ it.effect("starts a named project as a committed repository, and suffixes a take
         const crlfConfig = path.join(baseDir, "crlf.gitconfig");
         yield* fileSystem.writeFileString(attributes, "* text=auto eol=crlf\n");
         yield* git(baseDir, ["config", "--file", crlfConfig, "core.safecrlf", "true"]);
+        yield* git(baseDir, ["config", "--file", crlfConfig, "commit.gpgsign", "true"]);
+        yield* git(baseDir, ["config", "--file", crlfConfig, "gpg.program", "missing-signer"]);
         yield* git(baseDir, ["config", "--file", crlfConfig, "core.attributesFile", attributes]);
-        (yield* HostProcess.Environment).GIT_CONFIG_GLOBAL = crlfConfig;
+        // The global test setup normally forces signing off. Exercise an isolated
+        // profile where the user's signer needs interaction or is unavailable.
+        const environment = yield* HostProcess.Environment;
+        environment.GIT_CONFIG_GLOBAL = crlfConfig;
+        environment.GIT_CONFIG_COUNT = "0";
 
         const first = yield* folders.createNamedProject({ name: "Pinball Stats" });
         const second = yield* folders.createNamedProject({ name: "pinball stats" });
@@ -542,6 +548,20 @@ it.effect("starts a named project as a committed repository, and suffixes a take
         assert.equal(first.workspaceRoot, path.join(root, "pinball-stats"));
         assert.equal(second.workspaceRoot, path.join(root, "pinball-stats-2"));
         assert.isUndefined(first.commitError);
+        assert.equal(
+          yield* gitOutput(first.workspaceRoot, ["log", "--format=%an %ae %cn %ce %G?"]),
+          "Yamare yamare@localhost Yamare yamare@localhost N",
+        );
+        assert.equal(
+          yield* gitOutput(first.workspaceRoot, [
+            "config",
+            "--file",
+            crlfConfig,
+            "--get",
+            "commit.gpgsign",
+          ]),
+          "true",
+        );
         const project = Option.getOrThrow(yield* projects.getById(first.projectId));
         assert.equal(project.title, "Pinball Stats");
         assert.equal(project.workspaceRoot, first.workspaceRoot);
@@ -575,7 +595,7 @@ it.effect("starts a named project as a committed repository, and suffixes a take
   ),
 );
 
-it.effect("keeps a named project and reports why when Git cannot commit", () =>
+it.effect("can scaffold a new project before a local Git identity is configured", () =>
   withScratch(({ baseDir }) =>
     withGitEnv(
       {},
@@ -595,7 +615,8 @@ it.effect("keeps a named project and reports why when Git cannot commit", () =>
 
         const result = yield* folders.createNamedProject({ name: "No Identity" });
 
-        assert.include(result.commitError ?? "", "no name or email");
+        assert.isUndefined(result.commitError);
+        assert.equal(yield* gitOutput(result.workspaceRoot, ["log", "--format=%an"]), "Yamare");
         assert.isTrue(Option.isSome(yield* projects.getById(result.projectId)));
         assert.isTrue(yield* fileSystem.exists(path.join(result.workspaceRoot, "README.md")));
         assert.isTrue(yield* fileSystem.exists(path.join(result.workspaceRoot, ".git")));

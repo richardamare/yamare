@@ -7,11 +7,16 @@ tests=(
   apps/desktop/src/app/DesktopConnectionCatalogStore.test.ts
   apps/desktop/src/updates/
   apps/server/src/telemetry/AnalyticsService.test.ts
+  apps/server/src/cloud/bootService.test.ts
+  apps/server/src/cloud/servicePreflight.test.ts
+  apps/server/src/cli/update.test.ts
+  packages/shared/src/desktopAppControl.test.ts
   apps/server/src/triage/
   apps/server/src/auth/RpcAuthorization.test.ts
   apps/server/src/persistence/YamareMigrations.test.ts
   apps/server/src/project/ProjectContextTurns.test.ts
   apps/server/src/project/ProjectSpaces.test.ts
+  apps/server/src/project/ManagedProjectFolders.test.ts
   packages/client-runtime/src/threadRowLayout.test.ts
   packages/client-runtime/src/yamare/
   packages/shared/src/sidebarRowLayout.test.ts

@@ -11,8 +11,27 @@ import {
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
-import { fixPath, PosixAccountShell, PosixShellProbe, refreshWindowsPath } from "./os-jank.ts";
+import {
+  fixPath,
+  PosixAccountShell,
+  PosixShellProbe,
+  refreshWindowsPath,
+  resolveBaseDir,
+} from "./os-jank.ts";
+
+it.effect("separates inherited T3 profiles from the Yamare CLI and preserves isolated homes", () =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    const home = yield* HostProcess.HomeDirectory;
+    for (const raw of [undefined, "~/.t3/", "~/.t3/dev", path.join(home, ".t3/userdata/cache")]) {
+      assert.equal(yield* resolveBaseDir(raw), path.join(home, ".yamare"));
+    }
+    const local = path.join(home, "repo", ".t3");
+    assert.equal(yield* resolveBaseDir(local), local);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "keeps the event loop free while the login shell runs",

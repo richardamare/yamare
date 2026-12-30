@@ -7,3 +7,8 @@ export const YAMARE = {
   devScheme: "yamare-dev",
   repository: "richardamare/yamare",
 } as const;
+
+/** A CLI or desktop process may inherit the original app's profile from a parent agent. */
+export function isUpstreamProfile(relativeToHome: string): boolean {
+  return /^\.t3(?:[\\/](?:userdata|dev)(?:[\\/].*)?)?$/i.test(relativeToHome);
+}
