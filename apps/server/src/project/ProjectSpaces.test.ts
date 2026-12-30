@@ -437,6 +437,68 @@ describe("ProjectSpaces", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("keeps legacy runs and encoded request keys separate in a single project lookup", () =>
+    Effect.gen(function* () {
+      const spaces = yield* ProjectSpaces.ProjectSpaces;
+      const sql = yield* SqlClient.SqlClient;
+      yield* createProject(alpha);
+      const lead = yield* createThread("lead", alpha);
+      const child = (id: string) =>
+        createThread(id, alpha, {
+          lineage: { parentThreadId: lead, relationshipToParent: "subagent", rootThreadId: lead },
+        });
+      const first = yield* child("first");
+      const second = yield* child("second");
+      const key = MessageId.make("brief:delegate-task:résumé/%21");
+      const request = (messageId: MessageId) => ({
+        coordinatorThreadId: lead,
+        messageId,
+        requestedAt: at,
+        delivered: false,
+      });
+      yield* spaces.save({
+        projectId: alpha,
+        expectedRevision: 0,
+        ...empty,
+        coordinatorThreadId: lead,
+        tasks: [
+          {
+            ...task(null),
+            id: "legacy",
+            status: "In Progress",
+            dispatch: { kind: "delegate", ...request(MessageId.make("old")) },
+          },
+          {
+            ...task(null),
+            id: "keyed",
+            status: "In Progress",
+            dispatch: { kind: "batch", batchIndex: 1, ...request(key) },
+          },
+        ],
+      });
+      yield* sql`INSERT INTO orchestration_v2_projection_messages
+          (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
+          VALUES ('old',${lead},'old-run','user',0,${at},${at},'{}'),
+            (${key},${lead},'new-run','user',0,${at},${at},'{}')`;
+      const session = encodeURIComponent("test:delegate-task:session");
+      const command = `command:mcp:${session}:delegate-task:${encodeURIComponent(`${key}-w1`)}`;
+      const node = `node:delegated-task:${encodeURIComponent(command)}`;
+      yield* sql`INSERT INTO orchestration_v2_projection_subagents
+          (subagent_id,thread_id,run_id,parent_node_id,provider,origin,status,updated_at,payload_json,child_thread_id)
+          VALUES ('older',${lead},'old-run','root','claudeAgent','app_owned','completed',${at},'{"result":"first"}',${first}),
+            ('native',${lead},'old-run','root','claudeAgent','provider_native','completed',${at},'{}',${second}),
+            (${node},${lead},'new-run','root','claudeAgent','app_owned','completed',${at},'{"result":"second"}',${second})`;
+      const { tasks } = yield* spaces.get(alpha);
+      assert.deepEqual(
+        tasks.map((item) => [item.status, item.threadId, item.evidence?.text]),
+        [
+          ["To Verify", first, "first"],
+          ["To Verify", second, "second"],
+        ],
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect(
     "guards tracked launches, keeps late receipts across saves and flags a changed model or workspace",
     () =>
@@ -693,6 +755,7 @@ describe("ProjectSpaces", () => {
         const oldLead = yield* createThread("old-lead", alpha);
         const lead = yield* createThread("replacement", alpha);
         const bot = yield* createThread("bot", alpha);
+        const escaped = "edit:thread-send:révision/%1";
         const worker = yield* createThread("original-worker", alpha, {
           lineage: {
             parentThreadId: oldLead,
@@ -721,9 +784,9 @@ describe("ProjectSpaces", () => {
           ...empty,
           coordinatorThreadId: lead,
           assistants: [{ threadId: bot, name: "Editor", instructions: "Revise", color: "coral" }],
-          tasks: [entry("follow", worker), entry("edit", bot)],
+          tasks: [entry("follow", worker), entry("edit", bot), entry(escaped, bot)],
         });
-        for (const id of ["follow", "edit"]) {
+        for (const id of ["follow", "edit", escaped]) {
           yield* sql`INSERT INTO orchestration_v2_projection_messages
           (message_id, thread_id, run_id, role, streaming, created_at, updated_at, payload_json)
           VALUES (${id}, ${lead}, ${id}, 'user', 0, ${at}, ${at}, '{}')`;
@@ -735,7 +798,7 @@ describe("ProjectSpaces", () => {
           ordinal: number,
         ) {
           const run = `run-${ordinal}`;
-          const id = `message:mcp:session-${ordinal}:thread-send:${key}`;
+          const id = `message:mcp:session-${ordinal}:thread-send:${encodeURIComponent(key)}`;
           const payload = JSON.stringify({
             createdBy: "agent",
             creationSource: "mcp",
@@ -777,7 +840,9 @@ describe("ProjectSpaces", () => {
           '{"result":"Verified follow-up","executedModel":"actual-model"}', ${worker})`;
         yield* send(bot, lead, "edit", 5);
         yield* send(bot, lead, "other", 6);
-        const [continued, edited] = yield* current();
+        yield* send(bot, oldLead, "edit", 8);
+        yield* send(bot, lead, escaped, 9);
+        const [continued, edited, again] = yield* current();
         assert.equal(continued?.status, "To Verify");
         assert.equal(continued?.evidence?.text, "Verified follow-up");
         assert.equal(continued?.evidence?.model, "actual-model");
@@ -786,6 +851,7 @@ describe("ProjectSpaces", () => {
         assert.equal(edited?.evidence?.text, "answer 5");
         assert.equal(edited?.evidence?.model, "test-model");
         assert.equal(edited?.dispatch?.assignedThreadId, bot);
+        assert.equal(again?.evidence?.text, "answer 9");
         yield* sql`UPDATE orchestration_v2_projection_runs SET status='failed' WHERE run_id='run-5'`;
         assert.equal((yield* current())[1]?.status, "Needs You");
         yield* send(bot, lead, "edit", 7);

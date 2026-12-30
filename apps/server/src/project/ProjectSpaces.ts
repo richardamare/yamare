@@ -323,18 +323,30 @@ const make = Effect.gen(function* () {
     if (!sends.length) return [];
     const encoded = yield* encodeDirectSends(sends);
     return yield* sql<DispatchReceipt>`
-      WITH requests AS (
+      WITH requests AS MATERIALIZED (
         SELECT json_extract(value, '$.message') AS message,
           json_extract(value, '$.sender') AS sender, json_extract(value, '$.target') AS target,
           json_extract(value, '$.suffix') AS suffix
         FROM json_each(${encoded})
+      ), deliveries AS MATERIALIZED (
+        -- Index the stable request keys once per destination, even when many
+        -- assignments reuse one bot. Check the sender and run on matching rows.
+        SELECT sent.thread_id AS target, sent.message_id,
+          substr(sent.message_id, instr(sent.message_id, ':thread-send:')) AS suffix
+        FROM (SELECT DISTINCT target FROM requests) AS destinations
+        CROSS JOIN orchestration_v2_projection_threads AS destination
+          ON destination.thread_id = destinations.target AND destination.project_id = ${projectId}
+          AND destination.deleted_at IS NULL
+        CROSS JOIN orchestration_v2_projection_messages AS sent
+          ON sent.thread_id = destination.thread_id AND sent.role = 'user'
+        WHERE sent.message_id GLOB 'message:mcp:*:thread-send:*'
       ), matches AS (
         SELECT request.message AS "messageId", origin.thread_id AS "coordinator",
           MAX(senderRun.status IN ('completed','interrupted','failed','cancelled','rolled_back')) AS "coordinatorFinished",
-          CASE WHEN COUNT(run.run_id) = 1 THEN recipient.thread_id END AS "worker",
-          run.run_id AS "runId", run.status,
-          run.completed_at AS "finishedAt", run.payload_json AS "runPayload",
-          json_extract(recipient.payload_json, '$.lineage.parentThreadId') AS parent
+          CASE WHEN COUNT(run.run_id) = 1 THEN MAX(run.thread_id) END AS "worker",
+          MAX(run.run_id) AS "runId", MAX(run.status) AS "status",
+          MAX(run.completed_at) AS "finishedAt", MAX(run.payload_json) AS "runPayload",
+          MAX(json_extract(recipient.payload_json, '$.lineage.parentThreadId')) AS parent
         -- Start with the small selection, then look up its exact sender and recipient.
         -- An unordered join can enumerate every user message in the project for every send.
         FROM requests AS request
@@ -349,10 +361,10 @@ const make = Effect.gen(function* () {
         CROSS JOIN orchestration_v2_projection_threads AS recipient
           ON recipient.thread_id = request.target AND recipient.project_id = sender.project_id
           AND recipient.thread_id <> sender.thread_id AND recipient.deleted_at IS NULL
+        LEFT JOIN deliveries AS candidate
+          ON candidate.target = recipient.thread_id AND candidate.suffix = request.suffix
         LEFT JOIN orchestration_v2_projection_messages AS sent
-          ON sent.thread_id = recipient.thread_id AND sent.role = 'user'
-          AND sent.message_id GLOB 'message:mcp:*:thread-send:*'
-          AND substr(sent.message_id, -length(request.suffix)) = request.suffix
+          ON sent.message_id = candidate.message_id AND sent.thread_id = recipient.thread_id
           AND json_extract(sent.payload_json, '$.senderThreadId') = origin.thread_id
           AND json_extract(sent.payload_json, '$.createdBy') = 'agent'
           AND json_extract(sent.payload_json, '$.creationSource') = 'mcp'
@@ -455,10 +467,23 @@ const make = Effect.gen(function* () {
     const rows = !requests.length
       ? []
       : yield* sql<DispatchReceipt & { task: string }>`
-      WITH requests AS (
+      WITH requests AS MATERIALIZED (
         SELECT json_extract(value, '$.task') AS task, json_extract(value, '$.message') AS message,
           json_extract(value, '$.sender') AS sender, json_extract(value, '$.suffix') AS suffix
         FROM json_each(${yield* encodeDelegations(requests)})
+      ), workers AS MATERIALIZED (
+        -- Materialize just the identifiers once per coordinator so SQLite can
+        -- index both keyed sends and older sends that match only by run.
+        -- The namespace and key are encoded separately by stableCommandId.
+        SELECT s.subagent_id AS id, s.thread_id AS sender, s.run_id AS runId,
+          CASE WHEN s.subagent_id GLOB 'node:delegated-task:command%3Amcp%3A*'
+            THEN substr(s.subagent_id, instr(s.subagent_id, ${delegationSuffix("")})) END AS suffix
+        FROM (SELECT DISTINCT sender FROM requests) AS coordinators
+        CROSS JOIN orchestration_v2_projection_threads AS coordinator
+          ON coordinator.thread_id = coordinators.sender AND coordinator.project_id = ${projectId}
+          AND coordinator.deleted_at IS NULL
+        CROSS JOIN orchestration_v2_projection_subagents AS s
+          ON s.thread_id = coordinator.thread_id AND s.origin = 'app_owned'
       )
       SELECT request.task, m.message_id AS "messageId", m.thread_id AS "coordinator",
         MAX(run.status IN ('completed','interrupted','failed','cancelled','rolled_back')) AS "coordinatorFinished",
@@ -483,16 +508,15 @@ const make = Effect.gen(function* () {
       JOIN orchestration_v2_projection_threads AS parent
         ON parent.thread_id = m.thread_id AND parent.project_id = ${projectId}
         AND parent.deleted_at IS NULL
+      LEFT JOIN workers AS keyed
+        ON keyed.sender = m.thread_id AND keyed.suffix = request.suffix
+      LEFT JOIN workers AS legacy
+        ON request.suffix IS NULL AND legacy.sender = m.thread_id AND legacy.runId = m.run_id
       LEFT JOIN orchestration_v2_projection_subagents AS s
-        ON s.thread_id = m.thread_id AND s.origin = 'app_owned'
-        AND ((request.suffix IS NULL AND s.run_id = m.run_id) OR (
-          request.suffix IS NOT NULL
-          AND s.subagent_id GLOB 'node:delegated-task:command%3Amcp%3A*'
-          AND substr(s.subagent_id, -length(request.suffix)) = request.suffix
-          AND (s.run_id = m.run_id OR EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_runs AS retry
-            WHERE retry.run_id = s.run_id AND retry.thread_id = m.thread_id AND retry.ordinal > run.ordinal
-          ))
+        ON s.subagent_id = COALESCE(keyed.id, legacy.id) AND s.thread_id = m.thread_id
+        AND (s.run_id = m.run_id OR EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runs AS retry
+          WHERE retry.run_id = s.run_id AND retry.thread_id = m.thread_id AND retry.ordinal > run.ordinal
         ))
       LEFT JOIN orchestration_v2_projection_threads AS child
         ON child.thread_id = s.child_thread_id AND child.project_id = parent.project_id
