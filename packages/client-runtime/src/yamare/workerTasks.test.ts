@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { taskStatusGroups } from "./taskStatusGroups.ts";
 import {
   checkpoint,
+  existingThreadRequestDisplay,
   handoffBrief,
   linkedTask,
   taskBrief,
@@ -108,10 +109,41 @@ describe("worker tasks", () => {
       title: "Review",
       description: "Recheck the change",
       isolation: "shared",
-      followup: ThreadId.make("worker-1"),
+      followup: ThreadId.make("thread:delegated-task:command%3Amcp%3Aworker-1"),
+      requestId: "follow-worker",
+      environmentId: EnvironmentId.make("test"),
     });
+    const direct = existingThreadRequestDisplay(brief, "follow-worker");
+    expect(direct).toContain("worker-1");
+    expect(direct).not.toContain("clientRequestId");
     expect(brief).toContain("t3_thread_send");
     expect(brief).toContain("worker-1");
+    expect(brief).not.toContain("delegate_task");
+  });
+
+  it("addresses a named bot with an exact idempotent request and retains its conversation", () => {
+    const brief = taskBrief({
+      title: "Proofread",
+      description: "Check headings",
+      isolation: "shared",
+      followup: ThreadId.make("editor-id"),
+      environmentId: EnvironmentId.make("desk"),
+      assistantName: "Editor",
+      requestId: "send-17",
+    });
+    expect(brief).toContain("Editor");
+    const visible = existingThreadRequestDisplay(brief, "send-17");
+    expect(visible).toContain("Editor");
+    expect(visible).not.toContain("clientRequestId");
+    expect(existingThreadRequestDisplay(brief, "unrelated")).toBeNull();
+    expect(existingThreadRequestDisplay(brief + " Other text", "send-17")).toBeNull();
+    expect(
+      existingThreadRequestDisplay(
+        brief.replace('{"threadId"', '{"new":true,"threadId"'),
+        "send-17",
+      ),
+    ).toBeNull();
+    expect(brief).toContain('{"threadId":"editor-id","mode":"queue","clientRequestId":"send-17"}');
     expect(brief).not.toContain("delegate_task");
   });
 
@@ -144,6 +176,14 @@ describe("worker tasks", () => {
     });
     expect(again.evidence?.text).toHaveLength(4000);
     expect(linkedTask([mine], null)).toBeUndefined();
+    const failed = checkpoint(
+      { ...worker, status: "Failed", result: "No connection" },
+      first,
+      "two",
+      at,
+    );
+    expect(failed.status).toBe("Needs You");
+    expect(failed.evidence).toEqual(first.evidence);
   });
 
   it("retains worker evidence and records a second worker's review without self-approval", () => {

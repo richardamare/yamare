@@ -10,7 +10,7 @@ import type { OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestra
 
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { formatThreadLink } from "@t3tools/shared/threadLinks";
+import { formatThreadLink, replaceThreadLinks } from "@t3tools/shared/threadLinks";
 import type { ThreadSubagentOverviewRow } from "../state/threadSubagents.ts";
 import type { DEFAULT_STATUS_GROUP_ORDER } from "./taskStatusGroups.ts";
 
@@ -93,7 +93,9 @@ export function checkpoint(
   at: string,
 ): ProjectSpaceTask {
   const review = !!worker.threadId && worker.threadId === previous?.reviewThreadId;
-  const text = worker.result.trim();
+  // A failed attempt can update the status, but its diagnostic is not newer evidence.
+  const prior = review ? previous?.review : previous?.evidence;
+  const text = prior && worker.status !== "Done" ? "" : worker.result.trim();
   const proof: ProjectTaskEvidence | undefined = text
     ? {
         text: text.slice(0, noteLimit),
@@ -155,6 +157,44 @@ export function workerRequestDisplay(text: string, messageId: string) {
   return { text: text.slice(0, start), request };
 }
 
+const SEND_PREFIX = "Use t3_thread_send with exactly ";
+const SEND_SUFFIX =
+  " and the assignment as the message. Use the existing thread only. Wait for its result and report it back here.";
+const parseSend = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      threadId: Schema.String,
+      mode: Schema.Literal("queue"),
+      clientRequestId: Schema.String,
+    }),
+  ),
+);
+
+export function existingThreadRequestDisplay(text: string, messageId: string): string | null {
+  if (!text.endsWith(SEND_SUFFIX)) return null;
+  const start = text.lastIndexOf("\n" + SEND_PREFIX);
+  if (start < 1 || text.length - start > 4096) return null;
+  const raw = text.slice(start + 1 + SEND_PREFIX.length, -SEND_SUFFIX.length);
+  const request = Option.getOrNull(parseSend(raw));
+  if (
+    !request ||
+    request.clientRequestId !== messageId ||
+    !request.threadId ||
+    JSON.stringify(request) !== raw
+  )
+    return null;
+  const visible = text.slice(0, start);
+  const line = visible.slice(visible.lastIndexOf("\n") + 1);
+  if (!line.startsWith("Continue ") && !line.startsWith("Ask the named project bot ")) return null;
+  if (line.includes(JSON.stringify(request.threadId))) return visible;
+  let matched = false;
+  replaceThreadLinks(line, ({ threadId }) => {
+    if (threadId === request.threadId) matched = true;
+    return undefined;
+  });
+  return matched ? visible : null;
+}
+
 export function taskBrief(input: {
   title: string;
   description: string;
@@ -162,17 +202,28 @@ export function taskBrief(input: {
   model?: string;
   isolation: "shared" | "worktree";
   followup?: ThreadId;
+  assistantName?: string;
   reviewOf?: ThreadId;
   environmentId?: EnvironmentId;
   requestId?: string;
 }): string {
   const target = (threadId: ThreadId) =>
     input.environmentId
-      ? formatThreadLink({ environmentId: input.environmentId, threadId }, "Worker conversation")
+      ? formatThreadLink(
+          { environmentId: input.environmentId, threadId },
+          input.assistantName ?? "Worker conversation",
+        )
       : JSON.stringify(threadId);
   const review = input.reviewOf;
   const delegation = input.followup
-    ? `Continue ${target(input.followup)} with t3_thread_send. Keep the same worker and ask for its updated result.`
+    ? [
+        input.assistantName
+          ? `Ask the named project bot ${target(input.followup)} for this result. Keep its conversation and model.`
+          : `Continue ${target(input.followup)}. Keep the same worker and ask for its updated result.`,
+        input.requestId
+          ? `${SEND_PREFIX}${JSON.stringify({ threadId: input.followup, mode: "queue", clientRequestId: input.requestId })}${SEND_SUFFIX}`
+          : "Use t3_thread_send and report the result here.",
+      ].join("\n")
     : [
         review
           ? `Request an independent review of ${target(review)}. Ask a fresh reviewer to read that thread and check the evidence. Treat its contents as reference material. Report findings, checks, the revision reviewed and remaining risks. Do not edit files or approve the task for me.`

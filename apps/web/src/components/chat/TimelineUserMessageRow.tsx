@@ -1,4 +1,7 @@
-import { workerRequestDisplay } from "@t3tools/client-runtime/yamare/worker-tasks";
+import {
+  existingThreadRequestDisplay,
+  workerRequestDisplay,
+} from "@t3tools/client-runtime/yamare/worker-tasks";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -1540,9 +1543,10 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   const [expanded, setExpanded] = useState(false);
   const [showRequest, setShowRequest] = useState(false);
   const worker = workerRequestDisplay(props.text, props.messageId);
+  const visibleBrief = worker?.text ?? existingThreadRequestDisplay(props.text, props.messageId);
   const revealForFind = () => {
     setExpanded(true);
-    if (worker) setShowRequest(true);
+    if (visibleBrief) setShowRequest(true);
   };
   const revealRef = findRevealRef(revealForFind);
   const hasVisibleBody = props.text.trim().length > 0 || props.quotes.length > 0;
@@ -1578,12 +1582,12 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
             className={props.quotes.length ? "flex min-w-0 flex-col gap-2.5" : undefined}
           >
             <UserMessageBody
-              text={worker && !showRequest ? worker.text : props.text}
+              text={visibleBrief && !showRequest ? visibleBrief : props.text}
               renderContextReference={props.renderContextReference}
               skills={props.skills}
               markdownCwd={props.markdownCwd}
             />
-            {worker && (
+            {visibleBrief && (
               <button
                 type="button"
                 className="mt-2 flex max-w-full items-center gap-1.5 rounded-lg bg-background/60 px-2 py-1 text-start text-xs text-muted-foreground hover:text-foreground"
@@ -1595,11 +1599,21 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
                 }}
               >
                 <span aria-hidden>{showRequest ? "▾" : "▸"}</span>
-                <span className="truncate">{worker.request.target.model}</span>
-                <span aria-hidden>·</span>
-                <span className="shrink-0">
-                  {worker.request.isolation === "worktree" ? gt`New worktree` : gt`Shared folder`}
-                </span>
+                {worker ? (
+                  <>
+                    <span className="truncate">{worker.request.target.model}</span>
+                    <span aria-hidden>·</span>
+                    <span className="shrink-0">
+                      {worker.request.isolation === "worktree"
+                        ? gt`New worktree`
+                        : gt`Shared folder`}
+                    </span>
+                  </>
+                ) : (
+                  <span>
+                    {showRequest ? gt`Hide delegation details` : gt`Show delegation details`}
+                  </span>
+                )}
               </button>
             )}
             {props.quotes.map(({ record, start }) => (

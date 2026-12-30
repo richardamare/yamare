@@ -67,11 +67,13 @@ export function TaskEditor({
 function Evidence({
   evidence,
   review,
+  outdated,
   environmentId,
   threadId,
 }: {
   evidence: ProjectTaskEvidence;
   review?: boolean;
+  outdated?: boolean;
   environmentId: EnvironmentId;
   threadId: ThreadId | null;
 }) {
@@ -91,6 +93,11 @@ function Evidence({
           .filter(Boolean)
           .join(" · ")}
       </p>
+      {outdated && (
+        <p className="text-xs font-medium text-foreground">
+          <T>This review predates the latest worker result.</T>
+        </p>
+      )}
       <TaskResult environmentId={environmentId} threadId={threadId} text={evidence.text} />
       {evidence.partial && (
         <p className="text-xs text-muted-foreground">
@@ -136,20 +143,19 @@ function PersonalEditor({
   });
   const [title, setTitle] = useState(initial.title);
   const [description, setDescription] = useState(initial.description);
-  const [status, setStatus] = useState<ProjectSpaceTaskStatus>(initial.status);
+  const [chosenStatus, setStatus] = useState<ProjectSpaceTaskStatus | null>(null);
   const [confirming, setConfirming] = useState<"delete" | "clear" | null>(null);
   const [cleared, setCleared] = useState(false);
   const stale = base.revision !== space.revision;
   // A receipt can resolve without a content revision while this editor is open.
   const current = space.tasks.find((task) => task.id === initial.id);
-  const dispatch = cleared ? undefined : (current?.dispatch ?? initial.dispatch);
-  const linked = current ? current.threadId : initial.threadId;
-  const reviewer = current ? current.reviewThreadId : initial.reviewThreadId;
-  const pending =
-    dispatch &&
-    (!dispatch.delivered ||
-      (dispatch.kind === "delegate" && !linked) ||
-      (dispatch.kind === "review" && !reviewer));
+  const snapshot = current && !intent.checkpoint && !stale ? current : initial;
+  const status = chosenStatus ?? snapshot.status;
+  const dispatch = cleared ? undefined : snapshot.dispatch;
+  const linked = snapshot.threadId;
+  const reviewer = snapshot.reviewThreadId;
+  const latestReview = dispatch?.kind === "review" ? dispatch.assignedThreadId : null;
+  const pending = dispatch && (!dispatch.delivered || !dispatch.assignedThreadId);
   const error = stale
     ? gt`The project changed. Copy your edits and reopen this task.`
     : !intent.task && base.tasks.length >= PROJECT_SPACE_MAX_TASKS
@@ -158,7 +164,7 @@ function PersonalEditor({
   const disabled = !actions.canEdit || operation.busy || !title.trim() || !!error;
   const save = async (send?: "delegate" | "review") => {
     const task: ProjectSpaceTask = {
-      ...initial,
+      ...snapshot,
       title: title.trim(),
       description: description.trim(),
       status,
@@ -167,14 +173,14 @@ function PersonalEditor({
       reviewThreadId: reviewer,
       dispatch,
     };
-    const saved = await actions.update(base, updateTask(base, task));
+    const saved = await actions.update(base, updateTask(space, task));
     if (send) edit({ kind: "workers", from: task, saved, review: send === "review" });
     else close();
   };
   const remove = async () => {
     await actions.update(base, {
       ...base,
-      tasks: base.tasks.filter((item) => item.id !== initial.id),
+      tasks: space.tasks.filter((item) => item.id !== initial.id),
     });
     close();
   };
@@ -271,16 +277,20 @@ function PersonalEditor({
           )}
         </div>
       )}
-      {initial.evidence && (
+      {snapshot.evidence && (
         <Evidence
-          evidence={initial.evidence}
+          evidence={snapshot.evidence}
           environmentId={project.environmentId}
           threadId={linked}
         />
       )}
-      {initial.review && (
+      {snapshot.review && (
         <Evidence
-          evidence={initial.review}
+          evidence={snapshot.review}
+          outdated={
+            !!snapshot.evidence &&
+            Date.parse(snapshot.review.recordedAt) < Date.parse(snapshot.evidence.recordedAt)
+          }
           environmentId={project.environmentId}
           threadId={reviewer ?? null}
           review
@@ -292,6 +302,12 @@ function PersonalEditor({
             <Button variant="outline" size="xs" onClick={() => open(linked)}>
               <ArrowUpRightIcon />
               <T>Open worker</T>
+            </Button>
+          )}
+          {latestReview && latestReview !== reviewer && (
+            <Button variant="outline" size="xs" onClick={() => open(latestReview)}>
+              <ArrowUpRightIcon />
+              <T>Open latest reviewer</T>
             </Button>
           )}
           {reviewer && (

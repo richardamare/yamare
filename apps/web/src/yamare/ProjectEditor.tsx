@@ -8,7 +8,7 @@ import {
   type ProjectSpaceAssistant,
 } from "@t3tools/contracts/projectSpace";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -79,6 +79,7 @@ export function ProjectEditor({
   const openDraft = useNewThreadHandler();
   // Compare the revision we actually edited, even after an unrelated task refreshes the query.
   const [base] = useState(space);
+  const instructionsId = useId();
   const [instructions, setInstructions] = useState(base.instructions);
   const [knowledge, setKnowledge] = useState(base.knowledge);
   const [coordinator, setCoordinator] = useState<ThreadId | "new" | "none" | "archived">(
@@ -95,8 +96,10 @@ export function ProjectEditor({
       !space.assistants.some(({ threadId }) => thread.id === threadId),
   );
   const creating = coordinator === "new" && model.selection !== null;
+  const missingReplacement = coordinator === "new" && !creating && !!base.coordinatorThreadId;
   const busy = operation.busy || reading;
   const save = async () => {
+    if (missingReplacement) return;
     const content = {
       ...base,
       instructions: instructions.trim(),
@@ -197,9 +200,28 @@ export function ProjectEditor({
                 </T>
               </p>
             )}
-          <label className="grid gap-1.5 text-sm font-medium">
-            <T>Project instructions</T>
+          <div className="grid gap-1.5 text-sm font-medium">
+            <div className="flex min-h-6 flex-wrap items-center justify-between gap-1">
+              <label htmlFor={instructionsId}>
+                <T>Project instructions</T>
+              </label>
+              {actions.canEdit && !instructions.trim() && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost-muted"
+                  onClick={() =>
+                    setInstructions(
+                      gt`As coordinator, keep decisions in this conversation. When I ask for parallel work, give each worker one outcome and clear acceptance criteria. Use separate Git worktrees for parallel edits. Keep the requested models. Ask a fresh reviewer to check substantial changes. Report decisions first, then evidence, blockers and next steps. Keep unanswered questions visible and leave final acceptance to me.`,
+                    )
+                  }
+                >
+                  <T>Use coordinator template</T>
+                </Button>
+              )}
+            </div>
             <Textarea
+              id={instructionsId}
               value={instructions}
               maxLength={PROJECT_SPACE_INSTRUCTIONS_MAX_CHARS}
               rows={4}
@@ -207,7 +229,7 @@ export function ProjectEditor({
               placeholder={gt`What are we building? When should agents delegate, ask for a decision, or verify work?`}
               onChange={(event) => setInstructions(event.target.value)}
             />
-          </label>
+          </div>
           <KnowledgeEditor docs={knowledge} onChange={setKnowledge} onReading={setReading} />
         </fieldset>
         <SaveError error={operation.error} stale={stale && !operation.busy} />
@@ -219,7 +241,7 @@ export function ProjectEditor({
         {actions.canEdit && (
           <Button
             type="button"
-            disabled={busy || stale || !validKnowledge(knowledge)}
+            disabled={busy || stale || missingReplacement || !validKnowledge(knowledge)}
             onClick={() => void operation.run(save)}
           >
             {operation.busy ? gt`Saving…` : creating ? gt`Create coordinator` : gt`Save changes`}
@@ -305,6 +327,7 @@ export function BotEditor({
           <label className="grid gap-1.5 text-sm font-medium">
             <T>Bot name</T>
             <Input
+              aria-label={gt`Bot name`}
               placeholder={gt`For example, Reviewer`}
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -327,11 +350,46 @@ export function BotEditor({
             ))}
           </div>
           {!current && <ModelField {...model} label={gt`Model`} />}
+          {!current && !instructions.trim() && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="me-1 text-xs text-muted-foreground">
+                <T>Start from a role</T>
+              </span>
+              {[
+                {
+                  label: gt`Developer`,
+                  role: gt`Implement the requested change. Keep the scope narrow, run focused checks and report what changed, what passed and what remains uncertain.`,
+                },
+                {
+                  label: gt`Reviewer`,
+                  role: gt`Review the requested work independently. Leave files unchanged. Verify the claims and report concrete findings with evidence and any remaining gaps.`,
+                },
+                {
+                  label: gt`Researcher`,
+                  role: gt`Research the question using the available sources. Leave files unchanged. Separate facts from assumptions, cite the evidence and identify the next decision.`,
+                },
+              ].map(({ label, role }) => (
+                <Button
+                  key={label}
+                  type="button"
+                  size="xs-pill"
+                  variant="outline"
+                  onClick={() => {
+                    if (!name.trim()) setName(label);
+                    setInstructions(role);
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
           <label className="grid gap-1.5 text-sm font-medium">
             <T>Bot instructions</T>
             <Textarea
               value={instructions}
               rows={4}
+              aria-label={gt`Bot instructions`}
               maxLength={PROJECT_SPACE_ASSISTANT_INSTRUCTIONS_MAX_CHARS}
               placeholder={gt`Describe this bot’s responsibilities and how it should report back.`}
               onChange={(event) => setInstructions(event.target.value)}

@@ -7,7 +7,9 @@ import {
   PROJECT_SPACE_TITLE_MAX_CHARS as titleLimit,
   type ProjectSpace,
   type ProjectSpaceTask,
+  type ProjectTaskDispatch,
 } from "@t3tools/contracts/projectSpace";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { GitForkIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -16,8 +18,8 @@ import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
 import { randomUUID } from "~/lib/utils";
-import { useThreadShell } from "~/state/entities";
-import { ModelField, useModelChoice } from "./ModelField";
+import { useLinkedThread } from "./useLinkedThread";
+import { ModelField, SELECT_STYLE, useModelChoice } from "./ModelField";
 import type { EditorProps, TaskIntent } from "./TaskEditor";
 import { HandoffForm } from "./HandoffForm";
 import { TaskHeading } from "./TaskHeading";
@@ -32,7 +34,7 @@ function useCoordinatorSend(
   const gt = useGT();
   const [base] = useState(initial);
   const coordinator = base.coordinatorThreadId;
-  const shell = useThreadShell(
+  const shell = useLinkedThread(
     coordinator ? scopeThreadRef(project.environmentId, coordinator) : null,
   );
   const actions = useProjectActions(project.environmentId);
@@ -61,7 +63,11 @@ function useCoordinatorSend(
 
   async function send(
     makeBrief: (id: string) => string,
-    record?: { task: ProjectSpaceTask; kind: "delegate" | "review" | "followup" },
+    record?: {
+      task: ProjectSpaceTask;
+      kind: ProjectTaskDispatch["kind"];
+      targetThreadId?: ThreadId;
+    },
   ) {
     if (!coordinator || error || !actions.canEdit) return;
     const current = (attempt.current ??= newSendAttempt());
@@ -74,9 +80,10 @@ function useCoordinatorSend(
         ...record.task,
         status: record.kind === "review" ? "In Review" : "In Progress",
         updatedAt: current.createdAt,
-        ...(record.kind === "review" ? { reviewThreadId: undefined, review: undefined } : {}),
+        // Keep any earlier review attached until the new reviewer supplies evidence.
         dispatch: {
           kind: record.kind,
+          ...(record.targetThreadId ? { targetThreadId: record.targetThreadId } : {}),
           coordinatorThreadId: coordinator,
           messageId: current.messageId,
           requestedAt: current.createdAt,
@@ -141,26 +148,34 @@ export function WorkerEditor({
   const { from, worker, review } = intent;
   const delivery = useCoordinatorSend(props, intent.saved ?? space);
   const agent = useModelChoice(project, delivery.shell?.modelSelection);
-  const target = worker?.threadId ?? from?.threadId ?? null;
-  const targetShell = useThreadShell(target ? scopeThreadRef(project.environmentId, target) : null);
-  const following = !!target && !review;
+  const [pickedBot, setPickedBot] = useState<ThreadId | null>(null);
+  const previous = worker?.threadId ?? from?.threadId ?? null;
+  const target = previous ?? pickedBot;
+  const targetShell = useLinkedThread(
+    target ? scopeThreadRef(project.environmentId, target) : null,
+  );
+  const bot = delivery.base.assistants.find(({ threadId }) => threadId === target);
+  const following = !!previous && !review;
+  const direct = !!target && !review;
   const [title, setTitle] = useState(() => {
     const task = from?.title ?? worker?.title ?? "";
     return (review ? gt`Review · ${{ task }}` : task).slice(0, titleLimit);
   });
   // Existing notes stay personal when continuing a worker or asking a separate reviewer.
-  const [description, setDescription] = useState(() => (target ? "" : (from?.description ?? "")));
+  const [description, setDescription] = useState(() => (previous ? "" : (from?.description ?? "")));
   const [isolated, setIsolated] = useState(false);
-  const [keep, setKeep] = useState(!!from || !!review);
+  const [track, setTrack] = useState(!!from || !!review);
+  const keep = track || !!bot;
   const error =
     (review || worker || target) &&
     (!target ||
       !targetShell ||
       targetShell.archivedAt ||
       targetShell.projectId !== project.projectId ||
-      targetShell.lineage.relationshipToParent !== "subagent" ||
-      delivery.base.coordinatorThreadId === target ||
-      delivery.base.assistants.some((bot) => bot.threadId === target))
+      (bot
+        ? targetShell.lineage.relationshipToParent === "subagent" || !!targetShell.delegatedFrom
+        : targetShell.lineage.relationshipToParent !== "subagent") ||
+      delivery.base.coordinatorThreadId === target)
       ? gt`This worker is unavailable. Reopen its thread and check its project before continuing.`
       : targetShell &&
           (targetShell.hasPendingApprovals ||
@@ -173,7 +188,7 @@ export function WorkerEditor({
           : null;
 
   const submit = async () => {
-    if (error || (!following && !agent.selection)) return;
+    if (error || (!direct && !agent.selection)) return;
     const now = new Date().toISOString();
     const task =
       from ??
@@ -188,7 +203,7 @@ export function WorkerEditor({
             updatedAt: now,
             threadId: null,
           });
-    const kind = review ? "review" : following ? "followup" : "delegate";
+    const kind = review ? "review" : bot ? "assistant" : following ? "followup" : "delegate";
     await delivery.send(
       (requestId) =>
         taskBrief({
@@ -198,13 +213,19 @@ export function WorkerEditor({
           environmentId: project.environmentId,
           isolation: isolated && !review ? "worktree" : "shared",
           ...(target && review ? { reviewOf: target } : {}),
-          ...(target && following
-            ? { followup: target }
+          ...(target && direct
+            ? { followup: target, ...(bot ? { assistantName: bot.name } : {}) }
             : agent.selection
               ? { instanceId: agent.selection.instanceId, model: agent.selection.model }
               : {}),
         }),
-      keep ? { task, kind } : undefined,
+      keep
+        ? {
+            task: bot && direct ? { ...task, threadId: bot.threadId } : task,
+            kind,
+            ...(target && direct ? { targetThreadId: target } : {}),
+          }
+        : undefined,
     );
   };
   return (
@@ -243,10 +264,40 @@ export function WorkerEditor({
             onChange={(event) => setDescription(event.target.value)}
           />
         </label>
-        {!following && (
+        {!previous && !review && delivery.base.assistants.length > 0 && (
+          <label className="grid gap-1.5 text-sm font-medium">
+            <T>Assign to</T>
+            <select
+              aria-label={gt`Assign to`}
+              className={SELECT_STYLE}
+              value={pickedBot ?? ""}
+              onChange={(event) => {
+                const id = delivery.base.assistants.find(
+                  (item) => item.threadId === event.target.value,
+                );
+                setPickedBot(id?.threadId ?? null);
+              }}
+            >
+              <option value="">{gt`New worker`}</option>
+              {delivery.base.assistants.map((item) => (
+                <option key={item.threadId} value={item.threadId}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {direct && targetShell && (
+          <p className="flex flex-wrap gap-1 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">{bot?.name ?? targetShell.title}</span>
+            <span>·</span>
+            <span className="break-all">{targetShell.modelSelection.model}</span>
+          </p>
+        )}
+        {!direct && (
           <ModelField {...agent} label={review ? gt`Reviewer model` : gt`Worker model`} />
         )}
-        {!review && !following && (
+        {!review && !direct && (
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -257,12 +308,12 @@ export function WorkerEditor({
             <T>Use a separate Git worktree</T>
           </label>
         )}
-        {!from && !review && (
+        {!from && !review && !bot && (
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               checked={keep}
-              onChange={(event) => setKeep(event.target.checked)}
+              onChange={(event) => setTrack(event.target.checked)}
             />
             <T>Track in My tasks</T>
           </label>
@@ -271,11 +322,13 @@ export function WorkerEditor({
       <p className="text-xs leading-relaxed text-muted-foreground">
         {review
           ? gt`The coordinator will ask a fresh worker to verify the original conversation and evidence. Your notes stay private. Track the review in My tasks.`
-          : following
-            ? gt`The coordinator will send your request to this worker’s existing thread.`
-            : isolated
-              ? gt`The coordinator will request a worker on the chosen model. Its worktree starts at the last commit.`
-              : gt`The coordinator will request a worker on the chosen model. The worker shares this project folder.`}
+          : bot
+            ? gt`The coordinator will use this bot’s existing conversation and model. The reply will be saved in My tasks.`
+            : following
+              ? gt`The coordinator will send your request to this worker’s existing thread.`
+              : isolated
+                ? gt`The coordinator will request a worker on the chosen model. Its worktree starts at the last commit.`
+                : gt`The coordinator will request a worker on the chosen model. The worker shares this project folder.`}
       </p>
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -298,7 +351,7 @@ export function WorkerEditor({
             delivery.disabled ||
             !!error ||
             !title.trim() ||
-            (following ? !description.trim() : !agent.selection)
+            (following ? !description.trim() : !direct && !agent.selection)
           }
           onClick={() => void delivery.run(submit)}
         >

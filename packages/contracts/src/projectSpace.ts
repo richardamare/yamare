@@ -73,7 +73,11 @@ export type ProjectTaskEvidence = typeof ProjectTaskEvidence.Type;
 
 /** A reference to a user-initiated send. A restart can inspect it, but never replays it. */
 export const ProjectTaskDispatch = Schema.Struct({
-  kind: Schema.Literals(["delegate", "followup", "review"]),
+  kind: Schema.Literals(["delegate", "followup", "review", "assistant"]),
+  /** Exact destination for a send to an existing worker or a named assistant. */
+  targetThreadId: Schema.optional(ThreadId),
+  /** Derived from the corresponding run. An earlier review remains linked until replaced. */
+  assignedThreadId: Schema.optional(ThreadId),
   coordinatorThreadId: ThreadId,
   messageId: MessageId,
   requestedAt: Timestamp,
@@ -82,7 +86,7 @@ export const ProjectTaskDispatch = Schema.Struct({
 });
 export type ProjectTaskDispatch = typeof ProjectTaskDispatch.Type;
 
-/** A record the user keeps. Nothing on the server runs it or changes its status. */
+/** The owner controls the task. An exact tracked run can suggest a verification step. */
 export const ProjectSpaceTask = Schema.Struct({
   id: ItemId,
   title: Title,

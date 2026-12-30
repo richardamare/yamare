@@ -4,7 +4,7 @@ import {
   workerCheckIn,
   type WorkerTask,
 } from "@t3tools/client-runtime/yamare/worker-tasks";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectSpace } from "@t3tools/contracts/projectSpace";
 import { T, useGT } from "gt-react";
 import {
@@ -20,12 +20,13 @@ import {
   Settings2Icon,
   UserRoundIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useProject } from "~/state/entities";
+import { useLinkedThread } from "./useLinkedThread";
 import { ProjectFavicon, type ProjectFaviconProject } from "~/components/ProjectFavicon";
 import { TaskEditor, type TaskIntent } from "./TaskEditor";
 import { isWorker, TaskList, useStatusLabels, type ListedTask } from "./TaskList";
@@ -64,6 +65,27 @@ function close() {
   showTaskDock(null);
 }
 
+// A named assistant and a previous coordinator’s worker are outside the current thread family.
+// Observe only the linked turns with open requests. Refresh on transitions, never on text deltas.
+function DispatchListener({
+  environmentId,
+  threadId,
+  refresh,
+}: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+  refresh: () => void;
+}) {
+  const turn = useLinkedThread(scopeThreadRef(environmentId, threadId))?.latestRun;
+  const run = turn?.runId;
+  const status = turn?.status;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile persistent send receipts with a linked turn including when an editor is open
+  useEffect(() => {
+    if (run && status) refresh();
+  }, [run, status, refresh]);
+  return null;
+}
+
 export default function TaskDock({ dock }: { dock: TaskDockState }) {
   const gt = useGT();
   const project = useProject(dock.ref);
@@ -83,6 +105,13 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   const setup = () => showWorkspaceDialog({ kind: "project", ref: dock.ref });
   const mine = dock.tab === "mine";
   const space = query.data;
+  const outstanding = new Set(
+    space?.tasks.flatMap(({ dispatch, status }) => {
+      if (!dispatch || (status !== "In Progress" && status !== "In Review")) return [];
+      const target = dispatch.targetThreadId ?? dispatch.assignedThreadId;
+      return target ? [target] : [dispatch.coordinatorThreadId];
+    }),
+  );
   const newTask = () => {
     if (!mine && !space?.coordinatorThreadId) setup();
     else setEditing(mine ? { kind: "mine" } : { kind: "workers" });
@@ -149,6 +178,14 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
       </header>
       {project && space && !query.error ? (
         <div className="flex min-h-0 flex-1 flex-col">
+          {[...outstanding].map((threadId) => (
+            <DispatchListener
+              key={threadId}
+              threadId={threadId}
+              environmentId={dock.ref.environmentId}
+              refresh={query.refresh}
+            />
+          ))}
           <div className="flex items-center gap-1 px-4 py-1.5">
             <button
               type="button"
@@ -246,7 +283,20 @@ function TaskOverview({
   const mine = dock.tab === "mine";
   const coordinator = space.coordinatorThreadId;
   const list = (workers: readonly WorkerTask[], loading: boolean) => {
-    const tasks = mine ? space.tasks : workers;
+    const present = new Set(workers.map((worker) => worker.threadId));
+    const direct = mine
+      ? []
+      : space.tasks.flatMap((task) => {
+          const target =
+            task.dispatch?.targetThreadId ??
+            (task.dispatch?.kind === "review" ? task.threadId : null);
+          if (!target || task.dispatch?.coordinatorThreadId !== coordinator || present.has(target))
+            return [];
+          const bot = space.assistants.find((item) => item.threadId === target);
+          // The public worker list and status brief must never include edits to the owner's notes.
+          return [{ ...task, threadId: target, description: bot?.name ?? gt`Follow up` }];
+        });
+    const tasks = mine ? space.tasks : [...workers, ...direct];
     if (!tasks.length) {
       return (
         <div className="mx-auto mt-12 flex max-w-xs flex-col items-center gap-3 px-4 text-center">
@@ -325,7 +375,18 @@ function TaskOverview({
                     ? edit({ kind: "handoff" })
                     : edit({
                         kind: "checkin",
-                        brief: workerCheckIn(matching.filter(isWorker), dock.ref.environmentId),
+                        brief: workerCheckIn(
+                          matching.map((task) =>
+                            isWorker(task)
+                              ? task
+                              : {
+                                  title: task.description,
+                                  threadId: task.threadId,
+                                  status: task.status,
+                                },
+                          ),
+                          dock.ref.environmentId,
+                        ),
                       })
                 }
               >
@@ -345,7 +406,10 @@ function TaskOverview({
           </>
         )}
         tasks={tasks}
-        onEdit={(task) => edit({ kind: "mine", task })}
+        onEdit={(task) => {
+          const saved = space.tasks.find((item) => item.id === task.id);
+          if (saved) edit({ kind: "mine", task: saved });
+        }}
         renderDetails={(worker) => {
           const from = linkedTask(space.tasks, worker.threadId);
           const binding = from ? { from } : {};
@@ -378,8 +442,7 @@ function TaskOverview({
       (!task.dispatch.delivered ||
         task.status === "In Progress" ||
         task.status === "In Review" ||
-        (task.dispatch.kind === "delegate" && !task.threadId) ||
-        (task.dispatch.kind === "review" && !task.reviewThreadId)),
+        !task.dispatch.assignedThreadId),
   );
   return coordinator && (!mine || tracking) ? (
     <WorkerRecords

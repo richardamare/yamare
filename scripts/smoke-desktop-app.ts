@@ -145,6 +145,10 @@ try {
         step = "saving instructions and project knowledge";
         await page.getByLabel("Coordinator conversation").selectOption("none", timeout);
         const instructions = page.locator('textarea[aria-label="Project instructions"]');
+        await button("Use coordinator template").click(timeout);
+        if (!(await instructions.inputValue(timeout)).includes("acceptance criteria")) {
+          throw new Error("The project template did not fill the editable instructions");
+        }
         await instructions.fill("Evidence before completion", timeout);
         await button("Add text").click(timeout);
         await page.getByLabel("Document title").fill("Reference note", timeout);

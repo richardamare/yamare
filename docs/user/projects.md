@@ -7,7 +7,7 @@ A Yamare project connects a folder, a coordinator conversation, shared instructi
 1. On the welcome screen choose **Start**. Select **Create a project** or the plus beside **Projects**.
 2. Enter a name, choose **New folder** or **Existing folder**, and create or open the project. A new local project starts as a Git repository under `~/.yamare/projects` by default.
 3. Choose **New conversation** for the coordinator and select an authenticated model. You can select an existing conversation from this project, or choose **Set up later**. No provider is needed for personal task notes.
-4. Add instructions and a reference note. **Add text** stores a document. **Add files** copies supported text files. Check the content before sharing it with providers.
+4. Choose **Use coordinator template** to insert an editable example or write your own instructions. Add a reference note. **Add text** stores a document. **Add files** copies supported text files. Check the content before sharing it with providers.
 5. Choose **Create coordinator**. Return to this ongoing conversation through **Bots → Coordinator**. Use **Project instructions** to change the setup.
 
 ### Starter instructions
@@ -24,16 +24,16 @@ Try a first request in the coordinator chat.
 
 ## Give specialists their own conversations
 
-Use **Bots → +**. Give a bot a name, a role and an available model. For example, a release editor could turn verified results into a change summary and flag unverified claims. Its role applies to its own conversation. Ask the coordinator to consult that bot by name to reuse the existing conversation.
+Use **Bots → +**. Choose **Developer**, **Reviewer** or **Researcher** for an editable starting role, or give your bot a custom name and instructions. Select an available model. For example, a release editor could turn verified results into a change summary and flag unverified claims. Its role applies to its own conversation. Ask the coordinator to consult that bot by name to reuse the existing conversation.
 
 A new worker is useful for an isolated assignment or independent review. **Worker tasks** tracks delegated work under the current coordinator. A bot can remain available across many assignments.
 
 ## Delegate, follow up and review
 
 - Under **My tasks**, choose **+** and save a title, notes and status. Notes stay in this project until you share them. Starting a delegation from a task can prefill the brief from its notes. Review and remove anything private before sending.
-- Under **Worker tasks**, choose **+** or **Delegate a task**. Write a brief, select the worker model and choose a shared folder or separate Git worktree. A worktree needs a Git repository with a commit. Enable **Track in My tasks** for a durable owner record. **Send to coordinator** asks the model to launch the worker. Confirm the actual model and worker in the resulting thread.
+- Under **Worker tasks**, choose **+** or **Delegate a task**. Write a brief. When the project has bots, **Assign to** lets you reuse one by name or choose **New worker**. A bot keeps its own model and conversation. Its assignment is tracked automatically. For a new worker, select a model and choose a shared folder or separate Git worktree. A worktree needs a Git repository with a commit. Enable **Track in My tasks** for a durable owner record. **Send to coordinator** asks the model to launch the worker. Confirm the actual model and worker in the resulting thread.
 - Open a row to read the result, respond to a pending question, stop active work or follow up in the same worker conversation. **Request review…** asks for a fresh reviewer. Pick the reviewer’s provider and model separately. Use the original worker link and evidence to define what to check.
-- Tracked results move to **To Verify**. Check the output and reviewer’s evidence before changing the owner record to **Done**. A completed worker run can still leave unresolved work. Interrupted or failed assignments need attention.
+- Tracked results move to **To Verify**. Check the output and reviewer’s evidence before changing the owner record to **Done**. A completed worker run can still leave unresolved work. A follow-up can make a previous review stale. The last review stays available while a replacement is running and survives a failed attempt. Interrupted or failed assignments need attention.
 - For workers started in chat, **Save checkpoint** creates an owner record. **Update checkpoint** refreshes a matching record. Full results stay in their threads. Saved evidence is limited to 4,000 characters for each worker and reviewer and is marked when excerpted.
 
 ## Check in or hand work over
