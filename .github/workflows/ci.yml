@@ -81,6 +81,8 @@ jobs:
           src/components/onboarding/WelcomePage.agents.browser.test.tsx
           src/components/onboarding/WelcomePage.import.browser.test.tsx
           src/components/Sidebar.browser.test.tsx
+          src/components/sidebar/SidebarUpdatePill.browser.test.tsx
+          src/components/chat/McpAppFrame.browser.test.tsx
           src/yamare/Workspace.browser.test.tsx
           src/components/settings/AboutSettingsPanel.browser.test.tsx
           src/components/cloud/TunnelUsage.browser.test.tsx

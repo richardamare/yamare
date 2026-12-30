@@ -36,6 +36,24 @@ const provider: ServerProvider = {
 };
 
 describe("provider compatibility", () => {
+  it("uses the imported engine for provider policies even when Yamare has an earlier version", () => {
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const policies = ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility;
+    // The old engine supported 1.4.5. The current driver cannot use it.
+    assert.strictEqual(
+      resolveProviderCompatibility(policies, antigravity, "1.4.5", "0.1.1")?.status,
+      "supported",
+    );
+    assert.strictEqual(
+      resolveProviderCompatibility(policies, antigravity, "1.4.5")?.status,
+      "broken",
+    );
+    assert.strictEqual(
+      resolveProviderCompatibility(policies, antigravity, "1.5.22")?.status,
+      "supported",
+    );
+  });
+
   it("keeps releases before V2 on the OpenCode 1 policy they shipped with", () => {
     // Older builds fetch main's manifest; their V1 orchestrator cannot drive OpenCode 2.
     const opencode = ProviderDriverKind.make("opencode");

@@ -7274,12 +7274,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             }
           }
 
+          // A thread can grow far beyond SQLite's last sample. For each requested id,
+          // seek its row directly and still check that it belongs to this thread.
           const branches: Array<Statement.Fragment> = [];
           if (wantedMessageIds.size > 0) {
             branches.push(sql`
                   SELECT message.payload_json, message.created_at, message.message_id
                   FROM json_each(${encodeIdList([...wantedMessageIds])}) AS wanted
                   CROSS JOIN orchestration_v2_projection_messages AS message
+                    INDEXED BY sqlite_autoindex_orchestration_v2_projection_messages_1
                     ON message.message_id = wanted.value
                   WHERE message.thread_id = ${threadId}
                 `);
@@ -7289,8 +7292,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   SELECT message.payload_json, message.created_at, message.message_id
                   FROM json_each(${encodeIdList([...extraRunIdsForUserMessage])}) AS extra_run
                   CROSS JOIN orchestration_v2_projection_runs AS run
+                    INDEXED BY orchestration_v2_projection_runs_run_status_idx
                     ON run.run_id = extra_run.value
                   CROSS JOIN orchestration_v2_projection_messages AS message
+                    INDEXED BY sqlite_autoindex_orchestration_v2_projection_messages_1
                     ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
                   WHERE run.thread_id = ${threadId}
                     AND message.thread_id = ${threadId}
@@ -7339,6 +7344,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   SELECT message.payload_json, message.created_at, message.message_id
                   FROM json_each(${encodeIdList([...latestAssistantRunIds])}) AS target_run
                   CROSS JOIN orchestration_v2_projection_messages AS message
+                    INDEXED BY sqlite_autoindex_orchestration_v2_projection_messages_1
                     ON message.message_id = (
                       SELECT candidate.message_id
                       FROM orchestration_v2_projection_messages AS candidate

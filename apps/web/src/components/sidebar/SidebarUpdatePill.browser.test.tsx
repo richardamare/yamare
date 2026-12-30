@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => {
   return {
     version: 0,
     isElectron: true,
+    hasWrappedYear: false,
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
     rows: [] as ReadonlyArray<UpdateEverythingRow>,
@@ -48,6 +49,9 @@ vi.mock("../../state/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/environments")>()),
   usePullRequestsSupported: () => true,
   useIssuesSupported: () => true,
+}));
+vi.mock("../../state/wrappedNotice", () => ({
+  useWrappedNotice: () => ({ available: mocks.hasWrappedYear, unopened: true }),
 }));
 vi.mock("./useUpdateEverything", async () => {
   const { useSyncExternalStore } = await import("react");
@@ -218,10 +222,13 @@ describe("SidebarUpdatePill install", () => {
 
 describe("SidebarChromeFooter at the narrowest sidebar", () => {
   it.each([
-    ["one update button", "up-to-date", 6],
-    ["the manual update notice and Update everything", "manual", 7],
-  ] as const)("keeps every button inside with %s", async (_, status, count) => {
+    ["one update button on a fresh install", "up-to-date", false, 5],
+    ["both update buttons on a fresh install", "manual", false, 6],
+    ["one update button and Wrapped", "up-to-date", true, 6],
+    ["both update buttons and Wrapped", "manual", true, 7],
+  ] as const)("keeps every button inside with %s", async (_, status, hasYear, count) => {
     await page.viewport(1280, 800);
+    mocks.hasWrappedYear = hasYear;
     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
     await using screen = await render(
       <SidebarProvider style={{ "--sidebar-width": "13rem" } as CSSProperties}>
@@ -233,6 +240,7 @@ describe("SidebarChromeFooter at the narrowest sidebar", () => {
     const last = screen.getByRole("button", { name: "Update everything" });
     await expect.element(last).toBeVisible();
     const footer = last.element().closest('[data-sidebar="footer"]')!;
+    expect(screen.getByRole("button", { name: "Wrapped 2026" }).query() !== null).toBe(hasYear);
     expect(footer.querySelectorAll("button")).toHaveLength(count);
     expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
       footer.getBoundingClientRect().right,

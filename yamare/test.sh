@@ -20,6 +20,7 @@ tests=(
   apps/server/src/mcp/McpHttpServer.test.ts
   apps/server/src/mcp/AgentMcpServers.test.ts
   apps/server/src/provider/ProviderInstanceRegistryHydration.test.ts
+  apps/server/src/provider/providerCompatibility.test.ts
   apps/server/src/policy/ManagedPolicy.test.ts
   apps/web/src/components/settings/settingsSearch.test.ts
   apps/server/src/cloud/bootService.test.ts
@@ -34,6 +35,7 @@ tests=(
   apps/server/src/triage/
   apps/server/src/auth/RpcAuthorization.test.ts
   apps/server/src/persistence/YamareMigrations.test.ts
+  apps/server/src/orchestration-v2/ProjectionStore.test.ts
   apps/server/src/project/ProjectContextTurns.test.ts
   apps/server/src/project/ProjectSpaces.test.ts
   apps/server/src/project/ManagedProjectFolders.test.ts

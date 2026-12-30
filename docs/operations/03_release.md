@@ -6,6 +6,8 @@ The [Desktop workflow](../../.github/workflows/ci.yml) verifies pushes to `maste
 
 [The upstream pin](../../yamare/upstream.json) records both the source revision and Yamare’s version. A published upstream nightly is an input to development. Desktop users follow the stable Yamare feed.
 
+The provider manifest’s `t3CodeRange` refers to the engine shipped in that nightly. The server evaluates those rules against the pinned tag so a Yamare version bump cannot change which provider versions are supported.
+
 | Change in a single import | Yamare change from 2.4.7 |
 | ------------------------- | ------------------------ |
 | Same tag and commit       | 2.4.7                    |
