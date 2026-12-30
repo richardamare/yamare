@@ -25,6 +25,7 @@ tests=(
   packages/client-runtime/src/yamare/
   packages/shared/src/sidebarRowLayout.test.ts
   apps/web/src/yamare/compactComposer.test.ts
+  apps/web/src/yamare/botThreads.test.ts
   apps/web/src/lib/bootError.test.ts
   apps/web/src/components/desktopUpdate.logic.test.ts
   packages/shared/src/cliRelease.test.ts

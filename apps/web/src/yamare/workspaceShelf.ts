@@ -1,0 +1,68 @@
+import {
+  scopeProjectRef,
+  scopedProjectKey,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useEffect, useState } from "react";
+import { followProjectTasks } from "./workspace";
+
+import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
+import { useQuietThreadShellSelector } from "~/state/entities";
+import { useCompactComposerChat } from "./compactComposer";
+import { useProjectSpace } from "./projectSpace";
+import { botList } from "./botThreads";
+
+export const projectRefFor = (group: SidebarProjectSnapshot, current: ScopedProjectRef | null) =>
+  group.memberProjectRefs.find(
+    (ref) => current && scopedProjectKey(current) === scopedProjectKey(ref),
+  ) ?? scopeProjectRef(group.environmentId, group.id);
+
+export function useWorkspaceShelf(
+  groups: readonly SidebarProjectSnapshot[],
+  selected: readonly SidebarProjectSnapshot[],
+  route: ScopedThreadRef | null,
+) {
+  const [botsOpen, setBotsOpen] = useState(true);
+  const projectId = useQuietThreadShellSelector(route, (thread) => thread?.projectId ?? null);
+  const current = route && projectId ? scopeProjectRef(route.environmentId, projectId) : null;
+  const environment = route?.environmentId;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep an open task dock scoped to the selected chat on history and deep-link navigation
+  useEffect(() => {
+    if (environment && projectId) followProjectTasks(scopeProjectRef(environment, projectId));
+  }, [environment, projectId]);
+  const active =
+    selected.length === 1
+      ? selected[0]
+      : (groups.find(
+          (group) =>
+            current &&
+            group.memberProjectRefs.some(
+              (ref) => scopedProjectKey(ref) === scopedProjectKey(current),
+            ),
+        ) ?? (groups.length === 1 ? groups[0] : undefined));
+  const activeRef = active ? projectRefFor(active, current) : null;
+  const { data: space, error, refresh } = useProjectSpace(activeRef);
+  const roles = activeRef && space ? botList(activeRef, space) : null;
+  useCompactComposerChat(
+    route &&
+      roles &&
+      roles.project.environmentId === route.environmentId &&
+      roles.ids.has(route.threadId)
+      ? scopedThreadKey(route)
+      : null,
+  );
+  return {
+    active,
+    activeRef,
+    current,
+    space,
+    error,
+    refresh,
+    botsOpen,
+    setBotsOpen,
+    visibleBots: botsOpen && !error ? roles : null,
+  };
+}
+
+export type WorkspaceShelf = ReturnType<typeof useWorkspaceShelf>;

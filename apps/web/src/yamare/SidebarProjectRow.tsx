@@ -41,6 +41,7 @@ export function SidebarProjectRow(props: {
     <SidebarMenuButton
       isActive={isActive}
       title={label}
+      aria-label={label}
       aria-current={isActive ? "true" : undefined}
       render={
         <div

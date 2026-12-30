@@ -32,7 +32,14 @@ import { TaskEditor, type TaskIntent } from "./TaskEditor";
 import { isWorker, TaskList, useStatusLabels, type ListedTask } from "./TaskList";
 import { WorkerDetails, WorkerRecords } from "./WorkerTasks";
 import { useProjectActions, useProjectModels, useProjectSpace } from "./projectSpace";
-import { showTaskDock, showWorkspaceDialog, type TaskDockState, type TaskTab } from "./workspace";
+import {
+  markTaskEdited,
+  setTaskEditor,
+  showTaskDock,
+  showWorkspaceDialog,
+  type TaskDockState,
+  type TaskTab,
+} from "./workspace";
 
 function IconAction({
   label,
@@ -91,12 +98,11 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   const project = useProject(dock.ref);
   const query = useProjectSpace(dock.ref);
   const [large, setLarge] = useState(false);
-  const [editing, setEditing] = useState<TaskIntent | null>(null);
+  const editing = dock.editor?.intent;
   const { canEdit, go } = useProjectActions(dock.ref.environmentId);
   const chooseTab = (tab: TaskTab) => {
+    if (dock.tab !== tab || editing) showTaskDock(dock.ref, tab);
     query.refresh();
-    setEditing(null);
-    showTaskDock(dock.ref, tab);
   };
   const open = (id: ThreadId) => {
     if (window.matchMedia("(max-width: 1023px)").matches) close();
@@ -104,7 +110,8 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   };
   const setup = () => showWorkspaceDialog({ kind: "project", ref: dock.ref });
   const mine = dock.tab === "mine";
-  const space = query.data;
+  const space = query.data ?? dock.editor?.initial;
+  const unavailable = !project || !query.data || !!query.error;
   const outstanding = new Set(
     space?.tasks.flatMap(({ dispatch, status }) => {
       if (!dispatch || (status !== "In Progress" && status !== "In Review")) return [];
@@ -114,14 +121,10 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   );
   const newTask = () => {
     if (!mine && !space?.coordinatorThreadId) setup();
-    else setEditing(mine ? { kind: "mine" } : { kind: "workers" });
+    else if (space) setTaskEditor(dock, mine ? { kind: "mine" } : { kind: "workers" }, space);
   };
   const edit = (intent: TaskIntent) => {
-    showTaskDock(
-      dock.ref,
-      intent.kind === "mine" || intent.kind === "handoff" ? "mine" : "workers",
-    );
-    setEditing(intent);
+    if (space) setTaskEditor(dock, intent, space);
   };
   const tabClass =
     "flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-muted-foreground hover:bg-muted/70 aria-pressed:bg-muted aria-pressed:text-foreground";
@@ -176,7 +179,7 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
           </IconAction>
         </div>
       </header>
-      {project && space && !query.error ? (
+      {space && (editing || !unavailable) ? (
         <div className="flex min-h-0 flex-1 flex-col">
           {[...outstanding].map((threadId) => (
             <DispatchListener
@@ -187,15 +190,17 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
             />
           ))}
           <div className="flex items-center gap-1 px-4 py-1.5">
-            <button
-              type="button"
-              className="flex min-w-0 items-center gap-2 rounded-md text-xs text-muted-foreground hover:text-foreground"
-              onClick={setup}
-            >
-              <ProjectFavicon defer project={project} className="size-4 shrink-0" />
-              <span className="truncate">{project.title}</span>
-              <Settings2Icon className="size-3.5 shrink-0" />
-            </button>
+            {project && (
+              <button
+                type="button"
+                className="flex min-w-0 items-center gap-2 rounded-md text-xs text-muted-foreground hover:text-foreground"
+                onClick={setup}
+              >
+                <ProjectFavicon defer project={project} className="size-4 shrink-0" />
+                <span className="truncate">{project.title}</span>
+                <Settings2Icon className="size-3.5 shrink-0" />
+              </button>
+            )}
             <div className="ms-auto" />
             {space.coordinatorThreadId && (
               <Button
@@ -214,29 +219,45 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
             )}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-1">
+            {editing && unavailable && (
+              <div role="alert" className="space-y-2 p-2 text-sm text-destructive">
+                <p>{query.error ?? gt`Project unavailable`}</p>
+                <Button variant="outline" onClick={query.refresh}>
+                  <T>Retry</T>
+                </Button>
+              </div>
+            )}
             {editing ? (
-              <TaskEditor
-                key={editing.kind}
-                project={dock.ref}
-                space={space}
-                intent={editing}
-                close={() => setEditing(null)}
-                open={open}
-                edit={edit}
-                refresh={query.refresh}
-              />
+              <fieldset
+                disabled={unavailable}
+                className="min-w-0"
+                onChangeCapture={() => markTaskEdited(dock, gt`Discard unsaved task changes?`)}
+              >
+                <TaskEditor
+                  key={dock.editor?.id}
+                  project={dock.ref}
+                  space={space}
+                  intent={editing}
+                  close={() => setTaskEditor(dock, null, space)}
+                  open={open}
+                  edit={edit}
+                  refresh={query.refresh}
+                />
+              </fieldset>
             ) : (
-              <TaskOverview
-                key={dock.tab}
-                dock={dock}
-                space={space}
-                project={project}
-                open={open}
-                edit={edit}
-                canEdit={canEdit}
-                add={newTask}
-                refresh={query.refresh}
-              />
+              project && (
+                <TaskOverview
+                  key={dock.tab}
+                  dock={dock}
+                  space={space}
+                  project={project}
+                  open={open}
+                  edit={edit}
+                  canEdit={canEdit}
+                  add={newTask}
+                  refresh={query.refresh}
+                />
+              )
             )}
           </div>
         </div>

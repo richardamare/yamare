@@ -38,7 +38,7 @@ function useCoordinatorSend(
     coordinator ? scopeThreadRef(project.environmentId, coordinator) : null,
   );
   const actions = useProjectActions(project.environmentId);
-  const operation = useWorkspaceAction();
+  const operation = useWorkspaceAction("task");
   const attempt = useRef<ReturnType<typeof newSendAttempt> | null>(null);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const waiting =
@@ -164,7 +164,7 @@ export function WorkerEditor({
   // Existing notes stay personal when continuing a worker or asking a separate reviewer.
   const [description, setDescription] = useState(() => (previous ? "" : (from?.description ?? "")));
   const [isolated, setIsolated] = useState(false);
-  const [track, setTrack] = useState(!!from || !!review);
+  const [track, setTrack] = useState(true);
   const keep = track || !!bot;
   const error =
     (review || worker || target) &&

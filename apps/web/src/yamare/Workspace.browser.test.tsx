@@ -1,15 +1,27 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProjectSpaceTask } from "@t3tools/contracts/projectSpace";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../test/render";
+import { ConfirmDialogHost } from "~/components/ConfirmDialogHost";
+import { act, render } from "../../test/render";
 import { beginConversationLaunch } from "./conversationLaunch";
 import { HandoffForm } from "./HandoffForm";
 import { TaskList } from "./TaskList";
+import {
+  beginTaskSave,
+  followProjectTasks,
+  markTaskEdited,
+  selectWorkspace,
+  setTaskEditor,
+  showTaskDock,
+  showWorkspaceDialog,
+  startDelegation,
+  useWorkspace,
+} from "./workspace";
 
 const ref = scopeProjectRef(EnvironmentId.make("desk"), ProjectId.make("project"));
 const date = "2026-01-21T07:00:00Z";
@@ -153,4 +165,67 @@ it("searches completed evidence and scopes an action to the matching rows", asyn
   await expect.element(button(/Launch/)).not.toBeInTheDocument();
   await userEvent.click(button("Capture"));
   expect(selected).toEqual(["one", "two"]);
+});
+
+function openDraft() {
+  const initial = {
+    projectId: ref.projectId,
+    revision: 1,
+    updatedAt: null,
+    coordinatorThreadId: ThreadId.make("manager"),
+    assistants: [],
+    tasks: [],
+    knowledge: [],
+    instructions: "Private context stays in memory",
+  };
+  startDelegation(ref, initial);
+  const dock = useWorkspace.getState().dock;
+  if (!dock?.editor) throw new Error("Missing delegation form");
+  return { dock, initial };
+}
+
+it("keeps a task draft scoped to its project until discard is confirmed", async () => {
+  await using _screen = await render(<ConfirmDialogHost />, { router: false });
+  const other = scopeProjectRef(EnvironmentId.make("remote"), ref.projectId);
+  const { dock } = openDraft();
+  let selected = false;
+  markTaskEdited(dock, "Discard unsaved task changes?");
+  const leave = () =>
+    selectWorkspace(other, () => {
+      selected = true;
+    });
+  await act(leave);
+  await expect.element(button("Cancel")).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(button("Cancel")).not.toBeInTheDocument();
+  expect(selected).toBe(false);
+  expect(useWorkspace.getState().dock).toBe(dock);
+  expect(useWorkspace.getState().dialog).toBeNull();
+  await act(leave);
+  await userEvent.click(button("Confirm"));
+  expect(selected).toBe(true);
+  expect(useWorkspace.getState().dock).toEqual({ ref: other, tab: "workers" });
+  expect(useWorkspace.getState().dialog).toEqual({ kind: "open", ref: other });
+  expect(JSON.stringify(localStorage)).not.toContain("Private context stays in memory");
+  showWorkspaceDialog(null);
+  showTaskDock(null);
+});
+
+it("keeps navigation and late saves from closing another project's form", () => {
+  const other = scopeProjectRef(ref.environmentId, ProjectId.make("other"));
+  const { dock, initial } = openDraft();
+  const finish = beginTaskSave();
+  showTaskDock(null);
+  followProjectTasks(other);
+  expect(useWorkspace.getState().dock).toBe(dock);
+  finish();
+  followProjectTasks(other);
+  const moved = useWorkspace.getState().dock;
+  expect(moved).toEqual({ ref: other, tab: "workers" });
+  setTaskEditor(dock, null, initial);
+  startDelegation(other, initial);
+  expect(useWorkspace.getState().dock).toBe(moved);
+  showTaskDock(null);
+  followProjectTasks(ref);
+  expect(useWorkspace.getState().dock).toBeNull();
 });

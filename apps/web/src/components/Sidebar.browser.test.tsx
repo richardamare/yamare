@@ -52,6 +52,8 @@ import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
+import { useProjectSpace } from "../yamare/projectSpace";
+import { useWorkspace } from "../yamare/workspace";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -66,6 +68,7 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
 vi.mock("../state/assets", { spy: true });
 vi.mock("@t3tools/client-runtime/state/thread-sort", { spy: true });
 vi.mock("../state/entities", { spy: true });
+vi.mock("../yamare/projectSpace", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
@@ -283,6 +286,68 @@ it("keeps unrelated projects filtered out when a thread outside the filter opens
   await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
   expect(useUiStateStore.getState().sidebarProjectScopeKeys).not.toEqual([]);
   await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();
+});
+
+it("completes the route reveal on a bot so choosing a second project stays scoped to it", async () => {
+  using stack = new DisposableStack();
+  const ui = useUiStateStore.getState();
+  const previous = useWorkspace.getState();
+  stack.defer(() => useUiStateStore.setState(ui, true));
+  stack.defer(() => useWorkspace.setState(previous, true));
+  const [first, second] = [project("first"), project("second")];
+  const bot = threadShell(first.id, 1);
+  const scope = `local:${first.workspaceRoot}`;
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [scope], sidebarExcludedEnvironmentIds: [] });
+  vi.mocked(useProjects).mockReturnValue([first, second]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([bot, threadShell(second.id, 2)]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue({
+    kind: "server",
+    threadRef: scopeThreadRef(first.environmentId, bot.id),
+  });
+  const space = {
+    projectId: first.id,
+    instructions: "",
+    knowledge: [],
+    assistants: [],
+    coordinatorThreadId: bot.id,
+    tasks: [],
+    revision: 1,
+    updatedAt: null,
+  };
+  vi.mocked(useProjectSpace).mockImplementation((ref) => ({
+    data: ref?.projectId === first.id ? space : null,
+    dataUpdatedAt: 0,
+    error: null,
+    failure: null,
+    isPending: false,
+    isSuccess: true,
+    refresh: () => {},
+  }));
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+  stack.defer(() => vi.mocked(useThreadRouteTarget).mockRestore());
+  stack.defer(() => vi.mocked(useProjectSpace).mockRestore());
+  const routeReveal = { observedKey: null, pendingKey: null };
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={routeReveal} />
+    </SidebarProvider>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Coordinator", exact: true }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+  await expect.poll(() => routeReveal.pendingKey).toBeNull();
+  const bots = screen.getByRole("button", { name: "Bots", exact: true });
+  await bots.click();
+  await expect.element(screen.getByText("Thread 1").first()).toBeVisible();
+  await bots.click();
+  await expect.element(screen.getByText("Thread 1")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "second", exact: true }).click();
+  await expect.element(screen.getByText("Thread 2").first()).toBeVisible();
+  expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([
+    `local:${second.workspaceRoot}`,
+  ]);
 });
 
 // regression: #38623 unsent drafts are listed above threads but mod+1..9 skipped them

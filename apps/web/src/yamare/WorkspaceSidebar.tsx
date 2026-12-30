@@ -1,39 +1,43 @@
 import {
   scopedProjectKey,
   scopeProjectRef,
-  scopedThreadKey,
+  scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
 import { EllipsisIcon, ListTodoIcon, PlusIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { SidebarMenuButton, useSidebar } from "~/components/ui/sidebar";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
-import { useThreadShell } from "~/state/entities";
 import { AllProjectsIcon } from "./AllProjectsIcon";
 import { BotMark } from "./ProjectMark";
 import { ProjectFavicon } from "~/components/ProjectFavicon";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import { SidebarProjectRow } from "./SidebarProjectRow";
 import { SidebarSectionHeader, SidebarSectionHeaderAction } from "./SidebarSectionHeader";
-import { useCompactComposerChat } from "./compactComposer";
-import { useProjectActions, useProjectSpace } from "./projectSpace";
+import { projectRefFor, type WorkspaceShelf } from "./workspaceShelf";
+import { useProjectActions } from "./projectSpace";
 import { SIDEBAR_ACTION_BUTTON } from "./sidebarMetrics";
 import { selectWorkspace, showTaskDock, showWorkspaceDialog, useWorkspace } from "./workspace";
 
 type Group = SidebarProjectSnapshot;
 
-const projectRefFor = (group: Group, current: ScopedProjectRef | null) =>
-  group.memberProjectRefs.find(
-    (ref) => current && scopedProjectKey(current) === scopedProjectKey(ref),
-  ) ?? scopeProjectRef(group.environmentId, group.id);
+type OpenThreadMenu = (
+  thread: ScopedThreadRef,
+  position: { x: number; y: number },
+  source: ContextMenuSource,
+) => void;
 
 export function WorkspaceSidebar({
   groups,
+  shelf,
+  onThreadMenu,
+  revealActiveBot,
   selected,
   route,
   primary,
@@ -42,6 +46,9 @@ export function WorkspaceSidebar({
   onSettings,
 }: {
   groups: readonly Group[];
+  shelf: WorkspaceShelf;
+  onThreadMenu: OpenThreadMenu;
+  revealActiveBot: ((row: HTMLElement | null) => (() => void) | undefined) | undefined;
   selected: readonly Group[];
   route: ScopedThreadRef | null;
   primary: EnvironmentId | null;
@@ -54,20 +61,10 @@ export function WorkspaceSidebar({
   const [expanded, setExpanded] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const dock = useWorkspace((state) => state.dock);
-  const currentThread = useThreadShell(route);
-  const current =
-    currentThread && scopeProjectRef(currentThread.environmentId, currentThread.projectId);
-  const active =
-    selected.length === 1
-      ? selected[0]
-      : (groups.find(
-          (group) =>
-            current &&
-            group.memberProjectRefs.some(
-              (ref) => scopedProjectKey(ref) === scopedProjectKey(current),
-            ),
-        ) ?? (groups.length === 1 ? groups[0] : undefined));
-  const activeRef = active ? projectRefFor(active, current) : null;
+  const { current, active, activeRef, space } = shelf;
+  const attention =
+    space?.tasks.filter(({ status }) => status === "Needs You" || status === "To Verify").length ??
+    0;
   const closeMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
@@ -78,13 +75,26 @@ export function WorkspaceSidebar({
   }
   function tasks(ref: ScopedProjectRef) {
     closeMobile();
-    showTaskDock(ref);
+    showTaskDock(
+      ref,
+      activeRef && scopedProjectKey(ref) === scopedProjectKey(activeRef) && attention
+        ? "mine"
+        : "workers",
+    );
   }
   const visible = groups.filter((group, index) => showAll || index < 5 || group === active);
   const tasksLabel = (
     <>
       <ListTodoIcon aria-hidden className="size-4 text-(--sidebar-icon-color)" />
       <T>Tasks</T>
+      {attention > 0 && (
+        <span
+          className="ms-auto rounded-md border border-sidebar-border bg-background/50 px-1.5 py-px text-xs font-medium tabular-nums text-sidebar-muted-foreground"
+          aria-hidden
+        >
+          {attention}
+        </span>
+      )}
     </>
   );
   return (
@@ -114,7 +124,9 @@ export function WorkspaceSidebar({
         <SidebarMenuButton
           isActive={dock !== null}
           aria-expanded={dock !== null}
-
+          aria-description={
+            attention ? gt`Needs You and To Verify: ${{ count: attention }}` : undefined
+          }
           onClick={() => (dock ? showTaskDock(null) : activeRef ? tasks(activeRef) : add())}
         >
           {tasksLabel}
@@ -143,9 +155,10 @@ export function WorkspaceSidebar({
           {visible.map((group) => {
             const ref = projectRefFor(group, current);
             const open = (target: ScopedProjectRef) => {
-              closeMobile();
-              onScope([group.projectKey]);
-              selectWorkspace(target);
+              selectWorkspace(target, () => {
+                closeMobile();
+                onScope([group.projectKey]);
+              });
             };
             return (
               <SidebarProjectRow
@@ -207,6 +220,9 @@ export function WorkspaceSidebar({
           key={scopedProjectKey(activeRef)}
           project={activeRef}
           route={route}
+          shelf={shelf}
+          onThreadMenu={onThreadMenu}
+          revealActiveBot={revealActiveBot}
           closeMobile={closeMobile}
         />
       )}
@@ -215,25 +231,22 @@ export function WorkspaceSidebar({
 }
 
 function Bots({
+  shelf,
+  onThreadMenu,
+  revealActiveBot,
   project,
   route,
   closeMobile,
 }: {
   project: ScopedProjectRef;
+  shelf: WorkspaceShelf;
+  onThreadMenu: OpenThreadMenu;
+  revealActiveBot: ((row: HTMLElement | null) => (() => void) | undefined) | undefined;
   route: ScopedThreadRef | null;
   closeMobile: () => void;
 }) {
   const gt = useGT();
-  const [expanded, setExpanded] = useState(true);
-  const { data: space, error, refresh } = useProjectSpace(project);
-  useCompactComposerChat(
-    route &&
-      route.environmentId === project.environmentId &&
-      (route.threadId === space?.coordinatorThreadId ||
-        space?.assistants.some((role) => role.threadId === route.threadId))
-      ? scopedThreadKey(route)
-      : null,
-  );
+  const { botsOpen: expanded, setBotsOpen: setExpanded, space, error, refresh } = shelf;
   const actions = useProjectActions(project.environmentId);
   const edit = (assistant?: ThreadId) => {
     closeMobile();
@@ -274,8 +287,29 @@ function Bots({
           { threadId: space.coordinatorThreadId, color: "orange", name: gt`Coordinator` },
           ...space.assistants,
         ].map(({ threadId, color, name }, index) => (
-          <div key={threadId ?? "setup"} className="group/bot relative">
+          <div
+            key={threadId ?? "setup"}
+            className="group/bot relative"
+            ref={
+              route?.environmentId === project.environmentId && route.threadId === threadId
+                ? revealActiveBot
+                : undefined
+            }
+          >
             <SidebarMenuButton
+              onContextMenu={(event) => {
+                if (!threadId) return;
+                event.preventDefault();
+                const keyboard = event.clientX === 0 && event.clientY === 0;
+                const rect = event.currentTarget.getBoundingClientRect();
+                onThreadMenu(
+                  scopeThreadRef(project.environmentId, threadId),
+                  keyboard
+                    ? { x: rect.left, y: rect.bottom }
+                    : { x: event.clientX, y: event.clientY },
+                  keyboard ? "keyboard" : "mouse",
+                );
+              }}
               isActive={
                 route?.environmentId === project.environmentId && route.threadId === threadId
               }

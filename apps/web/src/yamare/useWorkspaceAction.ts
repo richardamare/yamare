@@ -1,7 +1,9 @@
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 
-export function useWorkspaceAction() {
+import { beginTaskSave } from "./workspace";
+
+export function useWorkspaceAction(owner?: "task") {
   const gt = useGT();
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -11,6 +13,7 @@ export function useWorkspaceAction() {
     lock.current = true;
     setBusy(true);
     setError(null);
+    const release = owner === "task" ? beginTaskSave() : null;
     try {
       await action();
     } catch (cause) {
@@ -20,6 +23,7 @@ export function useWorkspaceAction() {
           : gt`The request failed. Check the connection and try again.`,
       );
     }
+    release?.();
     lock.current = false;
     setBusy(false);
   }

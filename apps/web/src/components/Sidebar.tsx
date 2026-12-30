@@ -1,5 +1,10 @@
 import { showWorkspaceDialog } from "~/yamare/workspace";
-import { SidebarSectionHeader as WorkspaceSectionHeader } from "~/yamare/SidebarSectionHeader";
+import { useWorkspaceShelf } from "~/yamare/workspaceShelf";
+import { isIdleBot, type BotList } from "~/yamare/botThreads";
+import {
+  SidebarSectionHeader as WorkspaceSectionHeader,
+  SidebarSectionHeaderAction,
+} from "~/yamare/SidebarSectionHeader";
 import { WorkspaceSidebar } from "~/yamare/WorkspaceSidebar";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -544,6 +549,7 @@ function routeThreadOnly(
 
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
+  readonly visibleBots: BotList | null;
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
@@ -627,8 +633,14 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
+  const bots = input.visibleBots;
+  const activeThreads =
+    !bots?.ids.size || folderGroups !== null || optimisticDrop
+      ? partition.activeThreads
+      : partition.activeThreads.filter(
+          (thread) => renamingRow?.key === threadShellKey(thread) || !isIdleBot(thread, bots),
+        );
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -710,6 +722,8 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    activeThreads,
+    hasBotRows: activeThreads.length < partition.activeThreads.length,
     workingShelfEnabled,
     threads,
     searchableThreads:
@@ -1330,6 +1344,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ? chosenProjectScope
     : resolveProjectScope(widenedProjectScopeKeys);
   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
+  const shelf = useWorkspaceShelf(scopeGroups, scopedProjectGroups, routeThreadRef);
   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
     const keys = filterSidebarProjectScopeKeysByEnvironment({
       groups: projectGroups,
@@ -1497,6 +1512,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const {
     pinnedThreads,
+    hasBotRows,
     draggableThreadKeys,
     activeThreads,
     workingThreads,
@@ -1533,6 +1549,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeys,
     activeKeys,
   } = useSidebarThreads({
+    visibleBots: showThreadList ? shelf.visibleBots : null,
     projectScopeKey,
     scopedProjectKeys,
     serverConfigs,
@@ -2540,6 +2557,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
     showThreadList &&
+    !hasBotRows &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
@@ -3940,6 +3958,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {showThreadList && (
             <WorkspaceSidebar
               groups={scopeGroups}
+              shelf={shelf}
+              onThreadMenu={handleSearchResultContextMenu}
+              revealActiveBot={
+                routeThreadKey !== null &&
+                routeThreadKey === routeRowThreadKey &&
+                !sectionByThreadKey.has(routeThreadKey)
+                  ? (row) => revealActiveRow(row, routeThreadKey)
+                  : undefined
+              }
               selected={scopedProjectGroups}
               route={routeThreadRef}
               primary={primaryEnvironmentId}
@@ -4088,6 +4115,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               title={gt`Threads`}
               open={threadsOpen}
               onToggle={() => setThreadsOpen(!threadsOpen)}
+              action={
+                shelf.active && (
+                  <SidebarSectionHeaderAction
+                    label={gt`New conversation`}
+                    onClick={() => {
+                      if (shelf.active) startThreadInProjectFolder(shelf.active);
+                    }}
+                  >
+                    <PlusIcon />
+                  </SidebarSectionHeaderAction>
+                )
+              }
             />
           )}
           {showThreadList && threadsOpen ? (

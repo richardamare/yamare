@@ -123,7 +123,7 @@ function PersonalEditor({
   const gt = useGT();
   const labels = useStatusLabels();
   const actions = useProjectActions(project.environmentId);
-  const operation = useWorkspaceAction();
+  const operation = useWorkspaceAction("task");
   const [base] = useState(space);
   const [initial] = useState<ProjectSpaceTask>(() => {
     const at = new Date().toISOString();
