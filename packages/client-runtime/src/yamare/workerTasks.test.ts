@@ -1,10 +1,12 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectSpaceContent, ProjectSpaceTask } from "@t3tools/contracts/projectSpace";
 import { describe, expect, it } from "vite-plus/test";
 
 import { taskStatusGroups } from "./taskStatusGroups.ts";
 import {
   checkpoint,
+  captureTask,
+  untrackedWorkers,
   existingThreadRequestDisplay,
   handoffBrief,
   linkedTask,
@@ -16,6 +18,48 @@ import {
 } from "./workerTasks.ts";
 
 describe("worker tasks", () => {
+  it("offers a single capture per new local worker and preserves existing evidence and reviewers", () => {
+    const parentThreadId = ThreadId.make("coordinator");
+    const at = "2026-03-24T11:00:00Z";
+    const source = (id: string) => ({
+      threadId: ThreadId.make(id),
+      title: "Same title",
+      model: "review",
+      status: "Done" as const,
+      capture: { parentThreadId, subagentId: NodeId.make(id + "-node") },
+      description: "Do not copy this working prompt",
+      result: "Omitted preview",
+    });
+    const author = source("author");
+    const previous = {
+      ...captureTask(author, "task", at),
+      reviewThreadId: ThreadId.make("reviewer"),
+    };
+    const remaining = untrackedWorkers(
+      [
+        author,
+        source("reviewer"),
+        source("new"),
+        source("new"),
+        { ...source("native"), capture: undefined },
+        { ...source("detached"), threadId: null },
+      ],
+      [previous],
+    );
+    expect(remaining).toHaveLength(1);
+    const task = captureTask(remaining[0]!, "other", at);
+    expect(task).toMatchObject({
+      threadId: "new",
+      status: "In Progress",
+      description: "",
+      capture: { subagentId: "new-node" },
+    });
+    expect(task.evidence).toBeUndefined();
+    expect(
+      checkpoint({ ...source("live"), status: "In Progress" }, undefined, "one", at).capture,
+    ).toEqual(source("live").capture);
+    expect(untrackedWorkers([source("new")], [previous, task])).toEqual([]);
+  });
   it("only folds the exact generated options of the corresponding message", () => {
     const brief = taskBrief({
       title: "Check launch",

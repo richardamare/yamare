@@ -5,6 +5,7 @@ import {
   type ProjectSpaceContent,
   type ProjectSpaceTask,
   type ProjectTaskEvidence,
+  type ProjectWorkerCapture,
 } from "@t3tools/contracts/projectSpace";
 import type { OrchestrationV2TurnItemStatus } from "@t3tools/contracts/orchestrationV2";
 
@@ -52,6 +53,14 @@ export function asWorkerTask(row: ThreadSubagentOverviewRow) {
   return {
     id: row.key,
     row,
+    capture:
+      agent?.origin === "app_owned" &&
+      !agent.remoteChild &&
+      row.childThreadId &&
+      agent.childThreadId === row.childThreadId &&
+      !(agent.status === "completed" && row.subtreeActive)
+        ? { parentThreadId: agent.threadId, subagentId: agent.id }
+        : undefined,
     title,
     description: agent?.prompt?.trim() ?? "",
     result: child?.lastError?.trim() || result || agent?.progress?.trim() || "",
@@ -81,10 +90,48 @@ export function linkedTask(tasks: readonly ProjectSpaceTask[], threadId: ThreadI
   return tasks.find((task) => task.threadId === threadId || task.reviewThreadId === threadId);
 }
 
+export type WorkerCandidate = Pick<WorkerTask, "title" | "model" | "status"> & {
+  threadId: ThreadId;
+  capture: ProjectWorkerCapture;
+};
+
+/** A checkpoint belongs to a worker conversation. Exclude already linked authors and reviewers. */
+export function untrackedWorkers(
+  workers: readonly Pick<WorkerTask, "title" | "model" | "status" | "threadId" | "capture">[],
+  tasks: readonly ProjectSpaceTask[],
+): WorkerCandidate[] {
+  const seen = new Set(
+    tasks.flatMap((task) => [task.threadId, task.reviewThreadId, task.dispatch?.assignedThreadId]),
+  );
+  const candidates: WorkerCandidate[] = [];
+  for (const { threadId, capture, title, model, status } of workers) {
+    if (!threadId || !capture || seen.has(threadId)) continue;
+    seen.add(threadId);
+    candidates.push({ threadId, capture, title, model, status });
+  }
+  return candidates;
+}
+
+export function captureTask(worker: WorkerCandidate, id: string, at: string): ProjectSpaceTask {
+  // A bulk save never copies a prompt preview or treats partial progress as proof.
+  // The host reads only these exact runs and saves the bounded result.
+  return {
+    id,
+    title: worker.title.slice(0, titleLimit),
+    description: "",
+    status:
+      worker.status === "Needs You" || worker.status === "Blocked" ? "Needs You" : "In Progress",
+    threadId: worker.threadId,
+    capture: worker.capture,
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+
 type CheckpointSource = Pick<
   WorkerTask,
   "title" | "description" | "result" | "threadId" | "status" | "model"
-> & { partial?: boolean };
+> & { partial?: boolean; capture?: ProjectWorkerCapture | undefined };
 
 export function checkpoint(
   worker: CheckpointSource,
@@ -94,8 +141,7 @@ export function checkpoint(
 ): ProjectSpaceTask {
   const review = !!worker.threadId && worker.threadId === previous?.reviewThreadId;
   // A failed attempt can update the status, but its diagnostic is not newer evidence.
-  const prior = review ? previous?.review : previous?.evidence;
-  const text = prior && worker.status !== "Done" ? "" : worker.result.trim();
+  const text = worker.status === "Done" ? worker.result.trim() : "";
   const proof: ProjectTaskEvidence | undefined = text
     ? {
         text: text.slice(0, noteLimit),
@@ -121,6 +167,12 @@ export function checkpoint(
     description: previous?.description ?? worker.description.trim().slice(0, noteLimit),
     status,
     threadId: previous ? previous.threadId : worker.threadId,
+    ...(!previous &&
+    worker.threadId &&
+    worker.capture &&
+    (status === "In Progress" || status === "To Verify")
+      ? { capture: worker.capture }
+      : {}),
     ...(proof ? (review ? { review: proof } : { evidence: proof }) : {}),
   };
 }

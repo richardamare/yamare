@@ -36,13 +36,19 @@ A new worker is useful for an isolated assignment or independent review. **Worke
 - Tracked results move to **To Verify**. Check the output and reviewer’s evidence before changing the owner record to **Done**. A completed worker run can still leave unresolved work. A follow-up can make a previous review stale. The last review stays available while a replacement is running and survives a failed attempt. Interrupted or failed assignments need attention.
 - For workers started in chat, **Save checkpoint** creates an owner record. **Update checkpoint** refreshes a matching record. Full results stay in their threads. Saved evidence is limited to 4,000 characters for each worker and reviewer and is marked when excerpted.
 
+### Track a group of workers
+
+Open **Worker tasks** and choose **Track workers…**. Use the filters first to narrow the list. Review the selected workers, uncheck any you want to leave out, then choose **Save to My tasks**. The batch includes only new workers with a verifiable conversation in this project. A worker already linked as an author or reviewer is skipped.
+
+A batch saves the conversation link, title and available result for each selected worker. It leaves space for your own notes. Results from active assignments appear when the worker finishes, even after you restart Yamare or replace the coordinator. An interrupted or empty result goes to **Needs You**. The action never repeats a request or sends a message.
+
 ## Check in or hand work over
 
 **Check in** prepares a status request from the matching workers’ names, statuses and links. Filter by text or status to narrow the list. Review or edit the request before sending. The coordinator is asked to report decisions, evidence and unresolved work using read-only tools. Tool permissions come from the conversation’s [permission mode](permission-modes.md).
 
 **Copy checkpoint** copies matching records as Markdown. Treat it as sensitive, especially when it includes owner notes.
 
-To replace a long-running coordinator, open **Project instructions**, choose **New conversation**, pick a model and create the replacement. Under **My tasks**, choose **Prepare handoff**, check the records to share, inspect the message, redact anything private and choose **Send handoff**. A replacement gets shared project context and the handoff you select. Earlier conversations remain in Threads. Return to one by selecting it as coordinator again.
+To replace a long-running coordinator, open **Project instructions**, choose **New conversation**, pick a model and create the replacement. Under **My tasks**, optionally filter the list, choose **Prepare handoff**, check the matching records to share, inspect the message, redact anything private and choose **Send handoff**. A replacement gets shared project context and the handoff you select. Earlier conversations remain in Threads. Return to one by selecting it as coordinator again.
 
 ## What persists
 

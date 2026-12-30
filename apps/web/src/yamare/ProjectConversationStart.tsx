@@ -41,12 +41,7 @@ function RoleStart({ thread, children }: { thread: ScopedThreadRef; children: Re
   if (!coordinator && !bot) return children;
   const canDelegate =
     coordinator &&
-    !(
-      dock &&
-      scopedProjectKey(dock.ref) === scopedProjectKey(ref) &&
-      dock.tab === "workers" &&
-      (dock.editor || !space.tasks.length)
-    );
+    !(dock && scopedProjectKey(dock.ref) === scopedProjectKey(ref) && dock.tab === "workers");
   return (
     <section className="flex max-h-full w-full max-w-[25rem] flex-col items-center overflow-y-auto scrollbar-gutter-both px-4 py-4 text-center">
       <BotMark color={bot?.color ?? "orange"} large />

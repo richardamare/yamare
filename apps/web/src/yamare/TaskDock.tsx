@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   linkedTask,
+  untrackedWorkers,
   workerCheckIn,
   type WorkerTask,
 } from "@t3tools/client-runtime/yamare/worker-tasks";
@@ -113,7 +114,8 @@ export default function TaskDock({ dock }: { dock: TaskDockState }) {
   const space = query.data ?? dock.editor?.initial;
   const unavailable = !project || !query.data || !!query.error;
   const outstanding = new Set(
-    space?.tasks.flatMap(({ dispatch, status }) => {
+    space?.tasks.flatMap(({ dispatch, status, capture, threadId }) => {
+      if (capture && threadId && status === "In Progress") return [threadId];
       if (!dispatch || (status !== "In Progress" && status !== "In Review")) return [];
       const target = dispatch.targetThreadId ?? dispatch.assignedThreadId;
       return target ? [target] : [dispatch.coordinatorThreadId];
@@ -383,49 +385,62 @@ function TaskOverview({
             ?.models.find(({ slug }) => slug === task.model)?.name ?? null
         }
         add={canEdit ? { label: mine ? gt`Add task` : gt`Assign work`, run: add } : null}
-        renderActions={(matching) => (
-          <>
-            {canEdit && coordinator && (
-              <Button
-                variant="outline"
-                size="xs-pill"
-                className="me-auto"
-                disabled={!mine && !matching.length}
-                onClick={() =>
-                  mine
-                    ? edit({ kind: "handoff" })
-                    : edit({
-                        kind: "checkin",
-                        brief: workerCheckIn(
-                          matching.map((task) =>
-                            isWorker(task)
-                              ? task
-                              : {
-                                  title: task.description,
-                                  threadId: task.threadId,
-                                  status: task.status,
-                                },
+        renderActions={(matching) => {
+          const candidates =
+            !mine && canEdit ? untrackedWorkers(matching.filter(isWorker), space.tasks) : [];
+          return (
+            <>
+              {canEdit && coordinator && (
+                <Button
+                  variant="outline"
+                  size="xs-pill"
+                  className="me-auto"
+                  disabled={!matching.length}
+                  onClick={() =>
+                    mine
+                      ? edit({ kind: "handoff", ids: matching.map((row) => row.id) })
+                      : edit({
+                          kind: "checkin",
+                          brief: workerCheckIn(
+                            matching.map((task) =>
+                              isWorker(task)
+                                ? task
+                                : {
+                                    title: task.description,
+                                    threadId: task.threadId,
+                                    status: task.status,
+                                  },
+                            ),
+                            dock.ref.environmentId,
                           ),
-                          dock.ref.environmentId,
-                        ),
-                      })
-                }
+                        })
+                  }
+                >
+                  {mine ? gt`Prepare handoff` : gt`Check in`}
+                </Button>
+              )}
+              {candidates.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="xs-pill"
+                  onClick={() => edit({ kind: "capture", workers: candidates })}
+                >
+                  <T>Track workers…</T>
+                </Button>
+              )}
+              <Button
+                size="icon-sm-pill"
+                variant="outline"
+                disabled={!matching.length}
+                aria-label={clipboard.isCopied ? gt`Copied` : gt`Copy checkpoint`}
+                title={clipboard.isCopied ? gt`Copied` : gt`Copy checkpoint`}
+                onClick={() => copy(matching)}
               >
-                {mine ? gt`Prepare handoff` : gt`Check in`}
+                {clipboard.isCopied ? <CheckIcon /> : <ClipboardCopyIcon />}
               </Button>
-            )}
-            <Button
-              size="icon-sm-pill"
-              variant="outline"
-              disabled={!matching.length}
-              aria-label={clipboard.isCopied ? gt`Copied` : gt`Copy checkpoint`}
-              title={clipboard.isCopied ? gt`Copied` : gt`Copy checkpoint`}
-              onClick={() => copy(matching)}
-            >
-              {clipboard.isCopied ? <CheckIcon /> : <ClipboardCopyIcon />}
-            </Button>
-          </>
-        )}
+            </>
+          );
+        }}
         tasks={tasks}
         onEdit={(task) => {
           const saved = space.tasks.find((item) => item.id === task.id);
@@ -458,12 +473,13 @@ function TaskOverview({
   };
   const tracking = space.tasks.some(
     (task) =>
-      task.dispatch &&
-      task.dispatch.coordinatorThreadId === coordinator &&
-      (!task.dispatch.delivered ||
-        task.status === "In Progress" ||
-        task.status === "In Review" ||
-        !task.dispatch.assignedThreadId),
+      !!task.capture ||
+      (task.dispatch &&
+        task.dispatch.coordinatorThreadId === coordinator &&
+        (!task.dispatch.delivered ||
+          task.status === "In Progress" ||
+          task.status === "In Review" ||
+          !task.dispatch.assignedThreadId)),
   );
   return coordinator && (!mine || tracking) ? (
     <WorkerRecords

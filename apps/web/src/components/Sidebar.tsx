@@ -1344,7 +1344,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ? chosenProjectScope
     : resolveProjectScope(widenedProjectScopeKeys);
   const projectScopeKey = JSON.stringify([projectScopeKeys, excludedIds]);
-  const shelf = useWorkspaceShelf(scopeGroups, scopedProjectGroups, routeThreadRef);
+  const shelf = useWorkspaceShelf(scopeGroups, scopedProjectGroups, routeThreadRef, threads);
   const changeEnvironmentFilter = useStableCallback((next: ReadonlySet<EnvironmentId>) => {
     const keys = filterSidebarProjectScopeKeysByEnvironment({
       groups: projectGroups,

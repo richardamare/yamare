@@ -1,4 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ProjectSpace } from "@t3tools/contracts/projectSpace";
 
@@ -24,6 +26,7 @@ export function isIdleBot(thread: EnvironmentThreadShell, bots: BotList): boolea
     return false;
   return !(
     thread.pinnedAt ||
+    hasUnseenCompletion(thread) ||
     thread.group ||
     thread.handoff ||
     thread.workflowRun ||
@@ -40,4 +43,45 @@ export function isIdleBot(thread: EnvironmentThreadShell, bots: BotList): boolea
     (thread.runtime && thread.runtime.status !== "completed") ||
     (thread.latestRun && thread.latestRun.status !== "completed")
   );
+}
+
+// The dock listens to individual linked threads. When closed, reuse the sidebar's quiet
+// shells for the badge. Never fetch on streamed text or open every saved conversation.
+export function receiptTransitionKey(
+  ref: ScopedProjectRef,
+  tasks: ProjectSpace["tasks"],
+  threads: readonly EnvironmentThreadShell[],
+) {
+  const relevant = new Set<ThreadId>();
+  for (const { status, capture, dispatch, threadId } of tasks) {
+    if (status !== "In Progress" && status !== "In Review") continue;
+    if (dispatch) {
+      relevant.add(dispatch.coordinatorThreadId);
+      const worker = dispatch.targetThreadId ?? dispatch.assignedThreadId;
+      if (worker) relevant.add(worker);
+    } else if (capture && threadId) {
+      relevant.add(capture.parentThreadId);
+      relevant.add(threadId);
+    }
+  }
+  if (!relevant.size) return "";
+  const entries = threads
+    .filter(
+      (thread) =>
+        thread.environmentId === ref.environmentId &&
+        thread.projectId === ref.projectId &&
+        relevant.has(thread.id),
+    )
+    .map((thread) =>
+      JSON.stringify([
+        thread.id,
+        thread.latestRun?.runId,
+        thread.latestRun?.status,
+        thread.runningSubagentCount,
+        thread.hasPendingApprovals,
+        thread.hasPendingUserInput,
+      ]),
+    )
+    .sort();
+  return JSON.stringify([ref.environmentId, ref.projectId, entries]);
 }

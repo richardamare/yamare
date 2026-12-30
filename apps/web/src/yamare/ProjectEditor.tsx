@@ -30,7 +30,7 @@ import { ModelField, SELECT_STYLE, useModelChoice } from "./ModelField";
 import { BOT_COLORS, BotMark, ProjectMark } from "./ProjectMark";
 import type { EditorProps } from "./WorkspaceDialog";
 import { useProjectActions } from "./projectSpace";
-import { showTaskDock, useWorkspace } from "./workspace";
+import { followProjectTasks, showTaskDock } from "./workspace";
 
 function useFocusProject(project: ScopedProjectRef) {
   const groups = useSidebarProjectGroups();
@@ -39,8 +39,7 @@ function useFocusProject(project: ScopedProjectRef) {
   );
   return () => {
     if (group) useUiStateStore.getState().setSidebarProjectScopeKeys([group.projectKey]);
-    const { dock } = useWorkspace.getState();
-    if (dock) showTaskDock(project, dock.tab);
+    followProjectTasks(project);
   };
 }
 

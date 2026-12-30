@@ -2,6 +2,7 @@ import {
   checkpoint,
   updateTask,
   type WorkerTask,
+  type WorkerCandidate,
 } from "@t3tools/client-runtime/yamare/worker-tasks";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
@@ -26,6 +27,7 @@ import { SELECT_STYLE } from "./ModelField";
 import { useStatusLabels } from "./TaskList";
 import { useProjectActions } from "./projectSpace";
 import { useWorkspaceAction } from "./useWorkspaceAction";
+import { CaptureWorkers } from "./CaptureWorkers";
 import { TaskResult } from "./TaskResult";
 import { TaskHeading } from "./TaskHeading";
 import { CheckInEditor, HandoffEditor, WorkerEditor } from "./TaskSend";
@@ -39,7 +41,8 @@ export type TaskIntent =
       review?: boolean;
       saved?: ProjectSpace;
     }
-  | { kind: "handoff" }
+  | { kind: "capture"; workers: readonly WorkerCandidate[] }
+  | { kind: "handoff"; ids: readonly string[] }
   | { kind: "checkin"; brief: string };
 
 export interface EditorProps {
@@ -59,7 +62,8 @@ export function TaskEditor({
   edit: (intent: TaskIntent) => void;
 }) {
   if (intent.kind === "checkin") return <CheckInEditor {...props} brief={intent.brief} />;
-  if (intent.kind === "handoff") return <HandoffEditor {...props} />;
+  if (intent.kind === "capture") return <CaptureWorkers {...props} workers={intent.workers} />;
+  if (intent.kind === "handoff") return <HandoffEditor {...props} ids={intent.ids} />;
   if (intent.kind === "workers") return <WorkerEditor {...props} intent={intent} />;
   return <PersonalEditor {...props} intent={intent} edit={edit} />;
 }

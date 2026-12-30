@@ -1,5 +1,5 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, NodeId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProjectSpaceTask } from "@t3tools/contracts/projectSpace";
 import { expect, it } from "vite-plus/test";
@@ -9,6 +9,7 @@ import "~/index.css";
 import { ConfirmDialogHost } from "~/components/ConfirmDialogHost";
 import { act, render } from "../../test/render";
 import { beginConversationLaunch } from "./conversationLaunch";
+import { CaptureForm } from "./CaptureWorkers";
 import { HandoffForm } from "./HandoffForm";
 import { TaskList } from "./TaskList";
 import {
@@ -165,6 +166,48 @@ it("searches completed evidence and scopes an action to the matching rows", asyn
   await expect.element(button(/Launch/)).not.toBeInTheDocument();
   await userEvent.click(button("Capture"));
   expect(selected).toEqual(["one", "two"]);
+});
+
+it("saves only the chosen workers and disables batch actions beyond capacity or after another edit", async () => {
+  const selected: string[] = [];
+  let cancelled = false;
+  const workers = ["Release readiness", "Audience"].map((title) => ({
+    title,
+    model: "Sonnet",
+    status: "Done" as const,
+    threadId: ThreadId.make(title),
+    capture: { parentThreadId: ThreadId.make("lead"), subagentId: NodeId.make(title + "-node") },
+  }));
+  const view = (stale: boolean) => (
+    <CaptureForm
+      workers={workers}
+      remaining={1}
+      stale={stale}
+      disabled={false}
+      busy={false}
+      error={null}
+      close={() => {
+        cancelled = true;
+      }}
+      accept={(entries) => selected.push(...entries.map((worker) => worker.title))}
+    />
+  );
+  await using screen = await render(view(false), { router: false });
+  const save = button("Save to My tasks");
+  await expect.element(save).toBeDisabled();
+  await expect.element(page.getByRole("alert")).toBeVisible();
+  await userEvent.click(button("Clear selection"));
+  await expect.element(save).toBeDisabled();
+  await userEvent.click(page.getByRole("checkbox", { name: "Audience" }));
+  await expect.element(save).toBeEnabled();
+  await userEvent.click(button("Cancel"));
+  expect(cancelled).toBe(true);
+  expect(selected).toEqual([]);
+  await screen.rerender(view(true));
+  await expect.element(save).toBeDisabled();
+  await screen.rerender(view(false));
+  await userEvent.click(save);
+  expect(selected).toEqual(["Audience"]);
 });
 
 function openDraft() {

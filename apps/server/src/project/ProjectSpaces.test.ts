@@ -4,6 +4,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderThreadId,
   RunAttemptId,
@@ -544,6 +545,119 @@ describe("ProjectSpaces", () => {
       assert.equal(updated.review?.text, "Updated review");
       assert.equal(updated.threadId, author);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "tracks a batch by exact worker identity across coordinators and retains bounded evidence",
+    () =>
+      Effect.gen(function* () {
+        const spaces = yield* ProjectSpaces.ProjectSpaces;
+        const sql = yield* SqlClient.SqlClient;
+        yield* createProject(alpha);
+        const lead = yield* createThread("lead", alpha);
+        const next = yield* createThread("new", alpha);
+        const worker = (id: string) =>
+          createThread(id, alpha, {
+            lineage: { rootThreadId: lead, parentThreadId: lead, relationshipToParent: "subagent" },
+          });
+        const first = yield* worker("first");
+        const second = yield* worker("second");
+        const add = (id: string, thread: ThreadId, status: string, result: string) => sql`
+        INSERT INTO orchestration_v2_projection_subagents
+          (subagent_id,thread_id,run_id,parent_node_id,provider,origin,status,updated_at,payload_json,child_thread_id)
+        VALUES (${id},${lead},'same-run','root','claudeAgent','app_owned',${status},${at},${JSON.stringify({ result, model: "sonnet" })},${thread})
+      `;
+        yield* add("one", first, "completed", "a".repeat(4_201));
+        yield* add("two", second, "running", "Draft");
+        yield* add("later", second, "completed", "Unrelated follow-up");
+        const entry = (id: string, thread: ThreadId): ProjectSpaceTask => ({
+          ...task(thread),
+          id,
+          status: "In Progress",
+          description: "Own decision",
+          capture: { parentThreadId: lead, subagentId: NodeId.make(id) },
+        });
+        const saved = yield* spaces.save({
+          projectId: alpha,
+          expectedRevision: 0,
+          ...empty,
+          coordinatorThreadId: lead,
+          tasks: [entry("one", first), entry("two", second)],
+        });
+        assert.equal(saved.tasks[0]?.status, "To Verify");
+        assert.equal(saved.tasks[0]?.evidence?.text.length, 4_000);
+        assert.equal(saved.tasks[0]?.evidence?.partial, true);
+        assert.equal(saved.tasks[0]?.capture, undefined);
+        assert.equal(saved.tasks[1]?.status, "In Progress");
+        assert.equal(saved.tasks[1]?.evidence, undefined);
+        yield* sql`DELETE FROM orchestration_v2_projection_subagents WHERE subagent_id='one'`;
+        yield* spaces.save({
+          projectId: alpha,
+          expectedRevision: 1,
+          ...empty,
+          coordinatorThreadId: next,
+          tasks: saved.tasks,
+        });
+        yield* sql`UPDATE orchestration_v2_projection_subagents SET status='completed',payload_json='{"result":"Reviewed"}' WHERE subagent_id='two'`;
+        const resumed = yield* spaces.get(alpha);
+        assert.equal(resumed.tasks[0]?.evidence?.text.length, 4_000);
+        assert.equal(resumed.tasks[1]?.status, "To Verify");
+        assert.equal(resumed.tasks[1]?.evidence?.text, "Reviewed");
+        assert.equal(resumed.tasks[1]?.description, "Own decision");
+        assert.equal(resumed.tasks[1]?.capture, undefined);
+        yield* spaces.save({
+          projectId: alpha,
+          expectedRevision: 2,
+          ...empty,
+          tasks: resumed.tasks,
+        });
+        yield* sql`DELETE FROM orchestration_v2_projection_subagents`;
+        assert.equal((yield* spaces.get(alpha)).tasks[1]?.evidence?.text, "Reviewed");
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "rejects a mismatched batch as a whole without disclosing another worker's result",
+    () =>
+      Effect.gen(function* () {
+        const spaces = yield* ProjectSpaces.ProjectSpaces;
+        const sql = yield* SqlClient.SqlClient;
+        yield* createProject(alpha);
+        yield* createProject(beta);
+        const owner = yield* createThread("owner", alpha);
+        const worker = yield* createThread("worker", alpha, {
+          lineage: { rootThreadId: owner, parentThreadId: owner, relationshipToParent: "subagent" },
+        });
+        const other = yield* createThread("outside", beta);
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents
+       (subagent_id,thread_id,run_id,parent_node_id,provider,origin,status,updated_at,payload_json,child_thread_id)
+       VALUES ('matching',${owner},'run','root','claudeAgent','app_owned','completed',${at},'{"result":"matches"}',${worker}),
+              ('outside',${other},'run','root','claudeAgent','app_owned','completed',${at},'{"result":"outside"}',${worker}),
+              ('native',${owner},'run','root','claudeAgent','provider_native','completed',${at},'{"result":"native"}',${worker})`;
+        const entry = (id: string, parentThreadId = owner): ProjectSpaceTask => ({
+          ...task(worker),
+          status: "In Progress",
+          capture: { parentThreadId, subagentId: NodeId.make(id) },
+        });
+        for (const invalid of [
+          entry("missing"),
+          entry("outside", other),
+          entry("matching", other),
+          entry("native"),
+          { ...entry("matching"), threadId: owner },
+        ]) {
+          const error = yield* spaces
+            .save({
+              projectId: alpha,
+              expectedRevision: 0,
+              ...empty,
+              tasks: [{ ...entry("matching"), id: "valid" }, invalid],
+            })
+            .pipe(Effect.flip);
+          assert.equal(error._tag, "ProjectSpaceInvalidThreadError");
+          assert.deepStrictEqual((yield* spaces.get(alpha)).tasks, []);
+        }
+      }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("drops references to a deleted thread but keeps the task", () =>

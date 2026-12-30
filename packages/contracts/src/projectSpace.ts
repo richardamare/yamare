@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   IsoDateTime,
   MessageId,
+  NodeId,
   NonNegativeInt,
   ProjectId,
   ThreadId,
@@ -87,6 +88,13 @@ export const ProjectTaskDispatch = Schema.Struct({
 export type ProjectTaskDispatch = typeof ProjectTaskDispatch.Type;
 
 /** The owner controls the task. An exact tracked run can suggest a verification step. */
+/** An existing app-owned worker, identified by its exact parent, node and child thread. */
+export const ProjectWorkerCapture = Schema.Struct({
+  parentThreadId: ThreadId,
+  subagentId: NodeId,
+});
+export type ProjectWorkerCapture = typeof ProjectWorkerCapture.Type;
+
 export const ProjectSpaceTask = Schema.Struct({
   id: ItemId,
   title: Title,
@@ -97,6 +105,8 @@ export const ProjectSpaceTask = Schema.Struct({
   evidence: Schema.optional(ProjectTaskEvidence),
   review: Schema.optional(ProjectTaskEvidence),
   dispatch: Schema.optional(ProjectTaskDispatch),
+  /** A checkpoint from a chat delegation. Removed when its result is recorded. */
+  capture: Schema.optional(ProjectWorkerCapture),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -178,6 +188,7 @@ export class ProjectSpaceInvalidThreadError extends Schema.TaggedError<ProjectSp
       "child-thread",
       "duplicate-role",
       "invalid-reviewer",
+      "invalid-worker",
     ]),
   },
 ) {
@@ -187,6 +198,8 @@ export class ProjectSpaceInvalidThreadError extends Schema.TaggedError<ProjectSp
         return `Thread ${this.threadId} is not in this project.`;
       case "child-thread":
         return `Thread ${this.threadId} belongs to another thread, so it cannot have a project role.`;
+      case "invalid-worker":
+        return "A selected worker no longer matches this project. Refresh the worker list and try again.";
       case "invalid-reviewer":
         return "Choose a separate worker to review this task.";
       case "duplicate-role":

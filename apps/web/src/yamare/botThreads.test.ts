@@ -1,8 +1,8 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { makeThreadFixture } from "../test-fixtures";
-import { botList, isIdleBot } from "./botThreads";
+import { botList, isIdleBot, receiptTransitionKey } from "./botThreads";
 
 const project = scopeProjectRef(EnvironmentId.make("local"), ProjectId.make("work"));
 const id = ThreadId.make("coordinator");
@@ -47,5 +47,49 @@ describe("project bot rows", () => {
       expect(isIdleBot({ ...thread, latestRun: { ...run, status } }, roles)).toBe(false);
     }
     expect(isIdleBot({ ...thread, latestRun: { ...run, status: "completed" } }, roles)).toBe(true);
+    expect(
+      isIdleBot(
+        {
+          ...thread,
+          lastVisitedAt: "2026-02-01T10:00:00Z",
+          latestRun: { ...run, status: "completed", completedAt: "2026-02-01T11:00:00Z" },
+        },
+        roles,
+      ),
+    ).toBe(false);
   });
+});
+
+it("refreshes a closed task list on scoped run transitions, independent of title, streaming times and sort order", () => {
+  const at = "2026-01-02T00:00:00Z";
+  const worker = { ...thread, id: assistant };
+  const task = {
+    id: "test",
+    title: "One",
+    description: "",
+    status: "In Progress" as const,
+    createdAt: at,
+    updatedAt: at,
+    threadId: assistant,
+    capture: { parentThreadId: id, subagentId: NodeId.make("worker-node") },
+  };
+  const key = receiptTransitionKey(project, [task], [thread, worker]);
+  expect(
+    receiptTransitionKey(
+      project,
+      [task],
+      [
+        { ...worker, title: "Rename", updatedAt: at },
+        thread,
+        { ...worker, environmentId: EnvironmentId.make("remote"), hasPendingApprovals: true },
+      ],
+    ),
+  ).toBe(key);
+  expect(
+    receiptTransitionKey(project, [task], [thread, { ...worker, hasPendingApprovals: true }]),
+  ).not.toBe(key);
+  expect(
+    receiptTransitionKey(project, [task], [{ ...thread, runningSubagentCount: 1 }, worker]),
+  ).not.toBe(key);
+  expect(receiptTransitionKey(project, [{ ...task, status: "Done" }], [thread, worker])).toBe("");
 });

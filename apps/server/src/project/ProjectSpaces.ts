@@ -101,11 +101,14 @@ const decodeContent = Schema.decodeUnknownEffect(ContentJson);
 const isGetError = Schema.is(ProjectSpaceGetError);
 const isSaveError = Schema.is(ProjectSpaceSaveError);
 
-interface DispatchReceipt {
+interface DispatchReceipt extends WorkerReceipt {
   readonly messageId: string;
   readonly coordinator: string;
   readonly worker: ThreadId | null;
   readonly parent: string | null;
+}
+
+interface WorkerReceipt {
   readonly status: string | null;
   readonly result: string | null;
   readonly omitted: number | null;
@@ -143,6 +146,20 @@ function resolveDispatch(
     ...(review && !task.reviewThreadId && !task.review ? { reviewThreadId: row.worker } : {}),
   };
   if (task.status !== (review ? "In Review" : "In Progress")) return linked;
+  return recordOutcome(
+    linked,
+    row,
+    dispatch.requestedAt,
+    review || row.worker === linked.reviewThreadId ? row.worker : null,
+  );
+}
+
+function recordOutcome(
+  linked: ProjectSpaceTask,
+  row: WorkerReceipt,
+  requestedAt: string,
+  reviewer: ThreadId | null,
+): ProjectSpaceTask {
   if (
     row.status === "failed" ||
     row.status === "cancelled" ||
@@ -155,16 +172,14 @@ function resolveDispatch(
   if (!result?.trim()) return { ...linked, status: "Needs You" };
   const evidence = {
     text: result.slice(0, evidenceLimit),
-    recordedAt: row.finishedAt ?? dispatch.requestedAt,
+    recordedAt: row.finishedAt ?? requestedAt,
     partial: !!row.omitted || result.length > evidenceLimit,
     ...(row.model ? { model: row.model.slice(0, 200) } : {}),
   };
   return {
     ...linked,
     status: "To Verify",
-    ...(review || row.worker === linked.reviewThreadId
-      ? { reviewThreadId: row.worker, review: evidence }
-      : { evidence }),
+    ...(reviewer ? { reviewThreadId: reviewer, review: evidence } : { evidence }),
   };
 }
 
@@ -313,6 +328,54 @@ const make = Effect.gen(function* () {
 
   // Recover a send from the persisted turn, including when the UI never received its response.
   // Never infer identity from task titles, elapsed time, the newest run or a different project.
+  // One chat turn can launch many workers with the same title. A capture names
+  // a particular application-owned node and child, even after a later follow-up.
+  const captureWorkers = Effect.fnUntraced(function* (
+    projectId: ProjectId,
+    tasks: readonly ProjectSpaceTask[],
+  ) {
+    const ids = tasks.flatMap(({ capture }) => (capture ? [capture.subagentId] : []));
+    if (!ids.length) return { tasks, invalid: null };
+    const rows = yield* sql<WorkerReceipt & { id: string; parent: ThreadId; worker: ThreadId }>`
+      SELECT s.subagent_id AS "id", s.thread_id AS "parent", child.thread_id AS "worker",
+        s.status, COALESCE(s.completed_at, s.updated_at) AS "finishedAt",
+        CASE WHEN json_type(s.payload_json, '$.result') = 'text'
+          THEN substr(json_extract(s.payload_json, '$.result'), 1, ${evidenceLimit + 1}) END AS "result",
+        json_extract(s.payload_json, '$.resultOmitted') AS "omitted",
+        substr(COALESCE(json_extract(s.payload_json, '$.executedModel'),
+          json_extract(s.payload_json, '$.model')), 1, 200) AS "model"
+      FROM orchestration_v2_projection_subagents AS s
+      JOIN orchestration_v2_projection_threads AS parent
+        ON parent.thread_id = s.thread_id AND parent.project_id = ${projectId}
+        AND parent.deleted_at IS NULL
+      JOIN orchestration_v2_projection_threads AS child
+        ON child.thread_id = s.child_thread_id AND child.project_id = parent.project_id
+        AND child.deleted_at IS NULL
+        AND json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+        AND json_extract(child.payload_json, '$.lineage.parentThreadId') = parent.thread_id
+      WHERE s.origin = 'app_owned' AND ${sql.in("s.subagent_id", ids)}
+    `;
+    const matches = new Map(
+      rows.map((row) => [JSON.stringify([row.parent, row.id, row.worker]), row]),
+    );
+    let invalid: ThreadId | null = null;
+    const captured = tasks.map((task): ProjectSpaceTask => {
+      if (!task.capture) return task;
+      const { capture, ...saved } = task;
+      const row = matches.get(
+        JSON.stringify([capture.parentThreadId, capture.subagentId, task.threadId]),
+      );
+      if (!row || task.dispatch) {
+        invalid = capture.parentThreadId;
+        return task.status === "In Progress" ? { ...saved, status: "Needs You" } : saved;
+      }
+      if (task.status !== "In Progress" && task.status !== "To Verify") return saved;
+      const updated = recordOutcome(saved, row, task.createdAt, null);
+      return updated === saved ? task : updated;
+    });
+    return { tasks: captured, invalid };
+  });
+
   const reconcileDispatches = Effect.fnUntraced(function* (
     projectId: ProjectId,
     tasks: readonly ProjectSpaceTask[],
@@ -364,7 +427,8 @@ const make = Effect.gen(function* () {
     function* (projectId) {
       yield* requireProject(projectId);
       const { content, revision, updatedAt } = yield* read(projectId);
-      const tasks = yield* reconcileDispatches(projectId, content.tasks);
+      const captured = yield* captureWorkers(projectId, content.tasks);
+      const tasks = yield* reconcileDispatches(projectId, captured.tasks);
       const threads = yield* namedThreads(projectId, { ...content, tasks });
       const { coordinatorThreadId } = content;
       return {
@@ -452,7 +516,7 @@ const make = Effect.gen(function* () {
     function* ({ projectId, expectedRevision, clearArchivedCoordinator, ...content }) {
       const updatedAt = DateTime.formatIso(yield* DateTime.now);
       const revision = expectedRevision + 1;
-      yield* sql.withTransaction(
+      const tasks = yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* requireProject(projectId);
           const stored = yield* read(projectId);
@@ -476,7 +540,18 @@ const make = Effect.gen(function* () {
             });
             if (threads.get(previous)?.archived) coordinatorThreadId = previous;
           }
-          const encoded = yield* encodeContent({ ...content, coordinatorThreadId });
+          const captured = yield* captureWorkers(projectId, content.tasks);
+          if (captured.invalid)
+            return yield* new ProjectSpaceInvalidThreadError({
+              projectId,
+              threadId: captured.invalid,
+              reason: "invalid-worker",
+            });
+          const encoded = yield* encodeContent({
+            ...content,
+            coordinatorThreadId,
+            tasks: captured.tasks,
+          });
           yield* sql`
             INSERT INTO yamare_project_spaces (project_id, revision, updated_at, content_json)
             VALUES (${projectId}, ${revision}, ${updatedAt}, ${encoded})
@@ -485,9 +560,10 @@ const make = Effect.gen(function* () {
               updated_at = excluded.updated_at,
               content_json = excluded.content_json
           `;
+          return captured.tasks;
         }),
       );
-      return { projectId, revision, updatedAt, ...content };
+      return { projectId, revision, updatedAt, ...content, tasks };
     },
     (effect, { projectId }) =>
       effect.pipe(

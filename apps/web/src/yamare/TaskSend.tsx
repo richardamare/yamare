@@ -80,6 +80,7 @@ function useCoordinatorSend(
         ...record.task,
         status: record.kind === "review" ? "In Review" : "In Progress",
         updatedAt: current.createdAt,
+        capture: undefined,
         // Keep any earlier review attached until the new reviewer supplies evidence.
         dispatch: {
           kind: record.kind,
@@ -362,12 +363,12 @@ export function WorkerEditor({
   );
 }
 
-export function HandoffEditor(props: EditorProps) {
+export function HandoffEditor({ ids, ...props }: EditorProps & { ids: readonly string[] }) {
   const delivery = useCoordinatorSend(props, props.space);
   return (
     <HandoffForm
       environmentId={props.project.environmentId}
-      entries={delivery.base.tasks}
+      entries={delivery.base.tasks.filter((task) => ids.includes(task.id))}
       busy={delivery.busy}
       disabled={delivery.disabled}
       close={props.close}
