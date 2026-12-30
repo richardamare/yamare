@@ -19,11 +19,11 @@ Sign in to a provider in Settings. Development uses a separate profile. Installe
 
 ## Install a release
 
-When a signed build is available, download the Apple silicon DMG from [Yamare releases](https://github.com/richardamare/yamare/releases), open it, and drag Yamare into Applications. Updates come from this repository. Only macOS on Apple silicon is a release target.
+When a signed build is available, download the Apple silicon DMG from [Yamare releases](https://github.com/richardamare/yamare/releases), open it, and drag Yamare into Applications. Updates come from this repository. Apple silicon is the first release target. The Windows and Linux builds share the same source.
 
 ## Work on Yamare
 
-Read [the agent guide](AGENTS.md) before changing code. Keep the upstream history intact. Open pull requests against `richardamare/yamare:main`. See [Contributing](CONTRIBUTING.md) and the [architecture overview](docs/internals/01_architecture.md).
+Read [the agent guide](AGENTS.md) before changing code. Keep the upstream history intact. Maintainers push verified changes directly to `master`. Public issues and pull requests are disabled. See [Contributing](CONTRIBUTING.md) and the [architecture overview](docs/internals/01_architecture.md).
 
 ## Attribution
 

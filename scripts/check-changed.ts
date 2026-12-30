@@ -7,7 +7,7 @@
 // A dependency change also gets the unused-patch install check below. CI still
 // runs the full test suites and the jobs listed in the summary.
 //
-//   vp run check:changed                  compare against the closest merge base with any remote main
+//   vp run check:changed                  compare against origin/master
 //   vp run check:changed <ref>            compare against the merge base with <ref>
 //   vp run check:changed --compact        only print failing/timed-out step output plus summary
 //   vp run check:changed --format         format changed files before running checks (opt-in)
@@ -211,13 +211,6 @@ const checkInput = new RegExp(
   `${generatedInput.source}|${declarationInput.source}|${envInput.source}`,
 );
 const inNodeModules = /(^|\/)node_modules\//;
-// Astro regenerates these declarations before checking them. Counting its own
-// outputs as inputs prevents a fresh worktree's first pass from being cached.
-const astroOutputs = new Set([
-  "apps/marketing/.astro/content.d.ts",
-  "apps/marketing/.astro/types.d.ts",
-]);
-
 const INPUT_CATEGORY_LABELS = {
   tracked: "tracked files",
   untracked: "untracked files",
@@ -275,7 +268,6 @@ export const ignoredCheckInputs = Effect.fn("checkChanged.ignoredCheckInputs")(f
   }
   // A nested repository is listed by its directory, as the old pathspecs listed it.
   return files
-    .filter((file) => !astroOutputs.has(file))
     .filter((file) => !inNodeModules.test(file) && (file.endsWith("/") || checkInput.test(file)))
     .sort();
 });
@@ -286,10 +278,7 @@ export const comparisonBase = Effect.fn("checkChanged.comparisonBase")(function*
 ) {
   const candidates = Option.isSome(explicitRef)
     ? [{ ref: explicitRef.value, rev: explicitRef.value }]
-    : (yield* gitLines(root, ["remote"])).map((name) => ({
-        ref: name + "/main",
-        rev: "refs/remotes/" + name + "/main",
-      }));
+    : [{ ref: "origin/master", rev: "refs/remotes/origin/master" }];
   let closest: { ref: string; base: string; ahead: number } | undefined;
   for (const { ref, rev } of candidates) {
     const base = yield* git(root, ["merge-base", "HEAD", rev]).pipe(
@@ -303,7 +292,7 @@ export const comparisonBase = Effect.fn("checkChanged.comparisonBase")(function*
     if (ahead === 0) break;
   }
   if (!closest) {
-    const tried = candidates.map(({ ref }) => ref).join(", ") || "a remote main";
+    const tried = candidates.map(({ ref }) => ref).join(", ") || "origin/master";
     return yield* Effect.fail(
       "check:changed: no merge base with " + tried + ". Run git fetch or pass a ref.",
     );
@@ -311,8 +300,7 @@ export const comparisonBase = Effect.fn("checkChanged.comparisonBase")(function*
   return closest;
 });
 
-// CI's lint and knip also read Astro components' frontmatter.
-const CODE = /\.(?:[cm]?[jt]sx?|astro)$/;
+const CODE = /\.[cm]?[jt]sx?$/;
 const TEST = /\.(?:test|spec|story)\.[cm]?[jt]sx?$/;
 // CI runs the .github/scripts tests with `node --test`; vitest passes a failing node:test file.
 const NODE_TEST = /^\.github\/scripts\//;
@@ -709,9 +697,6 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       ? [command("HTML preview assets", ["run", "html-render:generate", "--check"])]
       : []),
     ...(i18nApps.length > 0 ? [command("i18n", ["run", "i18n:check", ...i18nApps])] : []),
-    ...(affected.includes("@t3tools/marketing")
-      ? [command("astro check", ["run", "--filter", "@t3tools/marketing", "typecheck"])]
-      : []),
     // From the repo root, the root vite.config.ts hands each file to its package's config.
     ...(vitestTests.length > 0
       ? [

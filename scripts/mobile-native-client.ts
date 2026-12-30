@@ -516,7 +516,11 @@ interface RemoteCache {
 const remoteCache = Effect.fn("nativeClient.remoteCache")(
   function* (home: string) {
     const environment = yield* HostProcess.Environment;
-    if (environment.T3_NATIVE_CLIENT_CACHE === "off") return null;
+    if (
+      environment.T3_NATIVE_CLIENT_CACHE !== "read" &&
+      environment.T3_NATIVE_CLIENT_CACHE !== "write"
+    )
+      return null;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { endpoint } = yield* decodeEndpoint(
@@ -1030,7 +1034,7 @@ const buildOnBlacksmith = Effect.fn("nativeClient.buildOnBlacksmith")(
       yield* Console.error("gh is not installed, so Blacksmith cannot build this client.");
       return false;
     }
-    const repository = environment.T3_NATIVE_CLIENT_REPOSITORY ?? "pingdotgg/t3code";
+    const repository = environment.T3_NATIVE_CLIENT_REPOSITORY ?? "richardamare/yamare";
     const { repo } = yield* roots;
     const sha = yield* command("git", ["rev-parse", "HEAD"], false, repo);
     const pushed = yield* command(
@@ -1190,11 +1194,7 @@ export const resolveArtifact = Effect.fn("nativeClient.resolveArtifact")(functio
         remote
           ? "The shared cache missed and Blacksmith did not build it (see above). Next:"
           : "There is no shared-cache login, so it cannot fetch or request one. Next:",
-        ...(remote
-          ? []
-          : [
-              "  - Log in with bash infra/task-cache/install.sh, and do not set T3_NATIVE_CLIENT_CACHE=off",
-            ]),
+        ...(remote ? [] : ["  - Configure a private native client cache or build locally."]),
         "  - Push HEAD, including its native changes, to GitHub and run this again",
         `  - Check that gh is logged in and may run ${buildWorkflow} on GitHub`,
         `  - Or build it on a machine that may: ${app.install} ${platform} --prepare${abi ? ` --abi ${abi}` : ""}`,
