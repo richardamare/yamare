@@ -67,6 +67,8 @@ tests=(
   apps/web/src/hostedPairing.test.ts
   scripts/build-desktop-artifact.test.ts
   scripts/build-cli-archive.test.ts
+  scripts/install.test.ts
+  scripts/build-npm-launcher.test.ts
   scripts/check-changed.test.ts
 )
 vp test run --maxWorkers=2 "${tests[@]}"
