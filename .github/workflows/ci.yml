@@ -126,6 +126,9 @@ jobs:
             /*
             !/.repos/
       - uses: ./.github/actions/setup
+      - name: Verify that Claude sessions clean up their own helper processes
+        if: runner.os == 'macOS'
+        run: vp test run apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts
       - name: Install Linux packaging and display dependencies
         if: runner.os == 'Linux'
         run: |

@@ -31,6 +31,26 @@ export const NativeBinding = Context.Reference<Pick<
 
 type Binding = NonNullable<(typeof NativeBinding)["Service"]>;
 
+/** Darwin's POSIX session ID is available even when a system tool has no visible environment. */
+export const macProcessSessionId = Effect.map(NativeBinding, (binding) => {
+  if (!binding) return undefined;
+  const { DataType, load } = binding;
+  return (pid: number) => {
+    if (!Number.isSafeInteger(pid) || pid <= 1 || pid > 0x7fff_ffff) return undefined;
+    try {
+      return load({
+        library: LIB_SYSTEM,
+        funcName: "getsid",
+        retType: DataType.I32,
+        paramsType: [DataType.I32],
+        paramsValue: [pid],
+      });
+    } catch {
+      return undefined;
+    }
+  };
+});
+
 /** Reads each process's `KERN_PROCARGS2` buffer; processes that cannot be read are left out. */
 function readProcessArguments<A>(
   { DataType, load }: Binding,

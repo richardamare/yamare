@@ -960,6 +960,30 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
     }),
   );
 
+  it.effect("rechecks macOS session ownership after reading executable paths", () =>
+    Effect.gen(function* () {
+      const owned = new Set([20, 30, 40, 50]);
+      const selected = yield* selectMarkedMacOsDescendants(
+        [10, 20, 30, 40, 50].map((pid) => processRow(pid, 1, 10)),
+        "",
+        "T3CODE_CLAUDE_CLI=cli-test-id",
+        (pids) => {
+          assert.deepStrictEqual(pids, [20, 30, 40, 50]);
+          owned.delete(40);
+          // 30 is an app, 40 changed ownership and 50 has no executable path.
+          return Effect.succeed(
+            "20 /bin/sleep\n30 /Applications/Foo.app/Contents/MacOS/Foo\n40 /bin/sleep",
+          );
+        },
+        ({ pid }) => owned.has(pid),
+      );
+      assert.deepStrictEqual(
+        selected.map((row) => row.pid),
+        [20],
+      );
+    }),
+  );
+
   const rootRefusal =
     "--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons";
 

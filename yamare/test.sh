@@ -16,6 +16,9 @@ tests=(
   apps/server/src/telemetry/AnalyticsService.test.ts
   apps/server/src/binCli.test.ts
   apps/server/src/serverSettings.test.ts
+  apps/server/src/serverRuntimeState.test.ts
+  apps/server/src/git/sharedCheckoutGuard.test.ts
+  apps/server/src/process/macProcessSessions.test.ts
   packages/shared/src/git.test.ts
   apps/server/src/mcp/McpHttpServer.test.ts
   apps/server/src/mcp/AgentMcpServers.test.ts

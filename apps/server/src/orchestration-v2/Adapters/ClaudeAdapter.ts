@@ -118,6 +118,8 @@ import {
 } from "@t3tools/shared/mcpApp";
 import { AgentScope, createScopeStopper } from "@t3tools/shared/AgentScope";
 import * as LaunchedChild from "../../process/launchedChild.ts";
+import { macProcessSessionId } from "../../process/macProcessEnvironment.ts";
+import { makeMacProcessSessions } from "../../process/macProcessSessions.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -716,7 +718,7 @@ function findProcessRootInTable(
 }
 
 /**
- * Selects macOS processes carrying `marker` in `ps -E` output, except LaunchServices-launched
+ * Selects macOS processes carrying `marker` or orphaned in an owned session, except LaunchServices-launched
  * `.app` bundles (`ppid === 1` with an executable under `.app/Contents/MacOS/`) and their
  * descendants in `rows`. A launchd root whose executable is unknown is spared too.
  */
@@ -725,11 +727,13 @@ export function selectMarkedMacOsDescendants(
   psEnvOutput: string,
   marker: string,
   readExecutables: (pids: ReadonlyArray<number>) => Effect.Effect<string>,
+  ownsSession?: (row: ClaudeProcessRow) => boolean,
 ): Effect.Effect<ReadonlyArray<ClaudeProcessRow>> {
   const marked = parseMarkedMacOsPsPids(psEnvOutput, marker);
+  const owned = (row: ClaudeProcessRow) => marked.has(row.pid) || ownsSession?.(row);
   const byPid = new Map(rows.map((row) => [row.pid, row] as const));
   const candidates = rows.flatMap((row) =>
-    marked.has(row.pid) ? [{ row, root: findProcessRootInTable(row, byPid) }] : [],
+    owned(row) ? [{ row, root: findProcessRootInTable(row, byPid) }] : [],
   );
   const launchdRoots = new Set(
     candidates.flatMap(({ root }) => (root.ppid === 1 ? [root.pid] : [])),
@@ -742,7 +746,9 @@ export function selectMarkedMacOsDescendants(
       return candidates.flatMap(({ row, root }) => {
         if (root.ppid !== 1) return [row];
         const executable = executables.get(root.pid);
-        return executable === undefined || MACOS_APP_BUNDLE_EXECUTABLE.test(executable)
+        return executable === undefined ||
+          MACOS_APP_BUNDLE_EXECUTABLE.test(executable) ||
+          !owned(row)
           ? []
           : [row];
       });
@@ -1904,8 +1910,12 @@ export const makeClaudeQueryRunner = (
         ),
       );
     };
-    /** Which rows still carry `marker` (`NAME=value`) in their launch environment. */
-    const withMarker = (rows: ReadonlyArray<ClaudeProcessRow>, marker: string) => {
+    const readSession = platform === "darwin" ? yield* macProcessSessionId : undefined;
+    const withMarker = (
+      rows: ReadonlyArray<ClaudeProcessRow>,
+      marker: string,
+      ownsSession?: (row: ClaudeProcessRow) => boolean,
+    ) => {
       if (rows.length === 0) return Effect.succeed([]);
       if (platform === "linux") {
         return Effect.forEach(
@@ -1928,18 +1938,23 @@ export const makeClaudeQueryRunner = (
         })
         .pipe(
           Effect.flatMap((result) =>
-            selectMarkedMacOsDescendants(rows, result.stdout, marker, (pids) =>
-              processRunner
-                .run({
-                  command: "ps",
-                  args: ["-ww", "-o", "pid=,comm=", "-p", pids.join(",")],
-                  timeout: "5 seconds",
-                })
-                // `ps -p` exits 1 when any pid has exited but still lists the rest.
-                .pipe(
-                  Effect.map((comm) => comm.stdout),
-                  Effect.orElseSucceed(() => ""),
-                ),
+            selectMarkedMacOsDescendants(
+              rows,
+              result.stdout,
+              marker,
+              (pids) =>
+                processRunner
+                  .run({
+                    command: "ps",
+                    args: ["-ww", "-o", "pid=,comm=", "-p", pids.join(",")],
+                    timeout: "5 seconds",
+                  })
+                  // `ps -p` exits 1 when any pid has exited but still lists the rest.
+                  .pipe(
+                    Effect.map((comm) => comm.stdout),
+                    Effect.orElseSucceed(() => ""),
+                  ),
+              ownsSession,
             ),
           ),
           Effect.orElseSucceed(() => []),
@@ -1975,6 +1990,9 @@ export const makeClaudeQueryRunner = (
     };
     const trackDescendants = (cliPid: number, marker: string) => {
       const tracker = descendantPoll.track(cliPid);
+      // macOS can hide the marker of Apple's own tools, including /bin/sleep.
+      const sessions = readSession && makeMacProcessSessions(readSession);
+      const endSession = sessions?.register(cliPid);
       const work = () => {
         tracker.work();
         startPolling();
@@ -1984,7 +2002,9 @@ export const makeClaudeQueryRunner = (
       // shell's group, so what started since the CLI is also checked for the CLI's marker.
       const stop = tracker.leftovers.pipe(
         Effect.flatMap(({ tracked, startedSince }) =>
-          killUnlessContainerHelper(tracked).pipe(Effect.andThen(withMarker(startedSince, marker))),
+          killUnlessContainerHelper(tracked).pipe(
+            Effect.andThen(withMarker(startedSince, marker, sessions?.owns)),
+          ),
         ),
         Effect.flatMap(killUnlessContainerHelper),
       );
@@ -1992,7 +2012,11 @@ export const makeClaudeQueryRunner = (
         refresh: tracker.refresh,
         work,
         settle: tracker.settle,
-        retire: tracker.retire,
+        retire: () => {
+          endSession?.();
+          tracker.retire();
+        },
+        sessions,
         stop,
         commands: tracker.commands,
       };
@@ -2208,8 +2232,10 @@ export const makeClaudeQueryRunner = (
                 startedStdio = true;
                 if (unit && platform === "win32") runFork(agentScope.hold(unit, pid));
                 const unregister = agentScope.processes?.register(pid, "claude", input.threadId);
+                const endSession = descendants?.sessions?.register(pid);
                 descendants?.commands.add(pid);
                 return () => {
+                  endSession?.();
                   descendants?.commands.delete(pid);
                   unregister?.();
                 };
