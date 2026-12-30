@@ -17,6 +17,8 @@ tests=(
   apps/server/src/project/ProjectContextTurns.test.ts
   apps/server/src/project/ProjectSpaces.test.ts
   apps/server/src/project/ManagedProjectFolders.test.ts
+  apps/server/src/project/ProjectSetupScriptRunner.test.ts
+  apps/server/src/project/AgentSessionScanner.test.ts
   packages/client-runtime/src/threadRowLayout.test.ts
   packages/client-runtime/src/yamare/
   packages/shared/src/sidebarRowLayout.test.ts
