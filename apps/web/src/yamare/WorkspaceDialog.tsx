@@ -91,7 +91,7 @@ function NewWorkspace({
           <T>New project</T>
         </DialogTitle>
         <DialogDescription>
-          <T>Give your team a workspace and one conversation to coordinate the work.</T>
+          <T>Choose where your project lives. Next, set up its coordinator and shared context.</T>
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -158,7 +158,10 @@ function NewWorkspace({
             ) : root ? (
               <div className="space-y-1 text-xs text-muted-foreground">
                 <p>
-                  <T>Yamare will create a local Git repository here.</T>
+                  <T>
+                    Yamare will create a local Git repository with an unsigned first commit for the
+                    starter files.
+                  </T>
                 </p>
                 <p className="font-mono break-all">{getNewProjectPathPreview(root, name.trim())}</p>
               </div>

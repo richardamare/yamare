@@ -11,7 +11,16 @@ export interface HostedPairingRequest {
 export type HostedAppChannel = "latest" | "nightly";
 
 export function configuredHostedAppUrl(): string {
-  return import.meta.env.VITE_HOSTED_APP_URL?.trim() || DEFAULT_HOSTED_APP_URL;
+  const explicit = import.meta.env.VITE_HOSTED_APP_URL?.trim();
+  if (explicit) return explicit;
+  if (
+    typeof window !== "undefined" &&
+    !window.desktopBridge &&
+    /^https?:$/.test(window.location?.protocol)
+  ) {
+    return window.location.origin;
+  }
+  return DEFAULT_HOSTED_APP_URL;
 }
 
 function configuredBackendUrl(): string {
@@ -44,7 +53,10 @@ export function isHostedStaticApp(url?: URL): boolean {
     return false;
   }
 
-  const hostedOrigin = originFromUrl(configuredHostedAppUrl());
+  // A local backend can serve its own UI. It is not a standalone hosted client.
+  const configured = import.meta.env.VITE_HOSTED_APP_URL?.trim();
+  if (!configured) return false;
+  const hostedOrigin = originFromUrl(configured);
   return hostedOrigin !== null && (url ?? new URL(window.location.href)).origin === hostedOrigin;
 }
 

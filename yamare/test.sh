@@ -23,6 +23,13 @@ tests=(
   apps/web/src/lib/bootError.test.ts
   apps/web/src/components/desktopUpdate.logic.test.ts
   packages/shared/src/cliRelease.test.ts
+  packages/shared/src/threadLinks.test.ts
+  packages/shared/src/promptLinks.test.ts
+  packages/shared/src/providerAuthReturnUrl.test.ts
+  packages/client-runtime/src/environmentAccess.test.ts
+  packages/client-runtime/src/threadReference.test.ts
+  apps/server/src/auth/McpOAuth.test.ts
+  apps/web/src/hostedPairing.test.ts
   scripts/build-desktop-artifact.test.ts
   scripts/check-changed.test.ts
 )

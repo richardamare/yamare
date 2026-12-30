@@ -471,7 +471,9 @@ export function resolveHostedPairingUrl(
   if (new URL(endpointUrl).protocol !== "https:") {
     return null;
   }
-  const url = new URL("/pair", hostedAppUrl);
+  const origin = parseUrl(hostedAppUrl);
+  if (!origin || origin.protocol !== "https:" || origin.username || origin.password) return null;
+  const url = new URL("/pair", origin);
   url.searchParams.set("host", endpointUrl);
   return setPairingTokenOnUrl(url, credential).toString();
 }

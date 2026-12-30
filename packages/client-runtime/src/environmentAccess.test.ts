@@ -9,9 +9,19 @@ import {
   connectedPairingEndpoints,
   pairingShareOptions,
   resolveCurrentOriginPairingUrl,
+  resolveHostedPairingUrl,
   selectPairingShareOption,
   togglePairingScopeSelection,
 } from "./environmentAccess.ts";
+
+describe("hosted pairing is opt-in", () => {
+  it.each(["yamare://app", "", "http://host.example", "https://user@host.example"])(
+    "keeps credentials away from %s",
+    (host) => {
+      expect(resolveHostedPairingUrl("https://server.example", "secret", host)).toBeNull();
+    },
+  );
+});
 
 describe("togglePairingScopeSelection", () => {
   it.each([

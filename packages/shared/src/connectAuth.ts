@@ -7,7 +7,10 @@ const CONNECT_LOOPBACK_CALLBACK_PATH = "/callback";
 
 const CONNECT_AUTHORIZE_PATH = "/connect";
 
-export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
+// An origin marker for native deep links, never a network destination.
+export const DEFAULT_HOSTED_APP_URL = "yamare://app";
+// Compatibility for reading copied links only. Never send prompts or credentials here.
+export const LEGACY_HOSTED_APP_URL = "https://app.t3.codes";
 
 export const CONNECT_OAUTH_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
 

@@ -21,6 +21,7 @@ import { useNavigate } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { useGT } from "gt-react";
 
+import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { newMessageId, newProjectId, newThreadId, randomUUID } from "~/lib/utils";
 import {
@@ -100,6 +101,15 @@ export function useCreateWorkspace(environmentId: EnvironmentId) {
   return async (name: string, folder: string | null): Promise<EnvironmentProject> => {
     if (folder === null) {
       const result = valueOf(await createNew({ environmentId, input: { name } }));
+      if (result.commitError) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: gt`Created ${{ name }} without a first commit`,
+            description: result.commitError,
+          }),
+        );
+      }
       return waitForProject(scopeProjectRef(environmentId, result.projectId));
     }
     const match = findProjectByPath(

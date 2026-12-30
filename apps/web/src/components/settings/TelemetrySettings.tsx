@@ -71,6 +71,9 @@ export function useTelemetryLockedOffMessage(): string | undefined {
   const gt = useGT();
   const note = useHostNote();
   const lock = useAtomValue(primaryTelemetryLockAtom);
+  if (lock?.status.effectiveTier === "off" && lock.status.lockDetail === "T3CODE_TELEMETRY_HOST") {
+    return gt`Telemetry is off on this computer.`;
+  }
   return lock?.status.effectiveTier === "off"
     ? `${gt`Telemetry is off on this computer.`} ${note(lock)}.`
     : undefined;

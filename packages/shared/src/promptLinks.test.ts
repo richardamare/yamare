@@ -134,7 +134,12 @@ describe("link round trips", () => {
       model: "opus",
     });
     const path = promptLinkAppPath(link);
-    expect(path).toBe(new URL(link).pathname + new URL(link).search);
+    expect(link.startsWith("yamare://new?prompt=")).toBe(true);
+    expect(path).toBe("/new" + new URL(link).search);
+    expect(promptLinkAppPath("file:///new?prompt=hi")).toBeNull();
+    expect(buildNewThreadLink({ prompt: "hello", origin: "https://own.example" })).toBe(
+      "https://own.example/new?prompt=hello",
+    );
     expect(new URL(link).searchParams.get("repo")).toBe("https://bitbucket.org/pingdotgg/t3code");
     const parsed = parseNewThreadLink(new URL(link).search, {
       ...noSourceControl,
