@@ -134,6 +134,16 @@ function renderAction(props: Partial<Parameters<typeof ServerUpdateAction>[0]> =
 }
 
 describe("ServerUpdateAction", () => {
+  it("offers Yamare releases instead of installing an unrelated npm package", async () => {
+    using _state = setup();
+    await using screen = await renderAction({ selfUpdate: null, installation: { kind: "npx" } });
+    expect(screen.container.querySelector("a")?.href).toBe(
+      "https://github.com/richardamare/yamare/releases",
+    );
+    expect(testState.clipboard).not.toHaveBeenCalled();
+    expect(testState.updateServer).not.toHaveBeenCalled();
+  });
+
   it.each([
     { serverUpdateScope: undefined, scopes: ["orchestration:operate"], allowed: true },
     {

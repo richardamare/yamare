@@ -83,6 +83,7 @@ jobs:
           src/components/Sidebar.browser.test.tsx
           src/yamare/Workspace.browser.test.tsx
           src/components/settings/AboutSettingsPanel.browser.test.tsx
+          src/components/ServerUpdateAction.browser.test.tsx
 
   desktop:
     name: ${{ matrix.name }}

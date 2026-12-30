@@ -9,6 +9,8 @@ tests=(
   apps/server/src/telemetry/AnalyticsService.test.ts
   apps/server/src/cloud/bootService.test.ts
   apps/server/src/cloud/servicePreflight.test.ts
+  apps/server/src/cloud/npmRelease.test.ts
+  apps/web/src/versionSkew.test.ts
   apps/server/src/cli/update.test.ts
   packages/shared/src/desktopAppControl.test.ts
   apps/server/src/triage/

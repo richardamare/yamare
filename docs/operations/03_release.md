@@ -41,7 +41,7 @@ Keep the files outside the checkout. Never put their contents in chat, a GitHub 
 
 ## Release contents and acceptance
 
-The installer is `Yamare-X.Y.Z-arm64.dmg`. The updater uses `latest-mac.yml`, `Yamare-X.Y.Z-arm64.zip` and its `.blockmap`. The stable GitHub feed and app identity `io.github.richardamare.yamare` must remain unchanged across releases. The signed ZIP contains the stapled app. The DMG has its own staple. Hashes are calculated after stapling.
+The installer is `Yamare-X.Y.Z-arm64.dmg`. The updater uses `latest-mac.yml`, `Yamare-X.Y.Z-arm64.zip` and its `.blockmap`. The stable GitHub feed and app identity `io.github.richardamare.yamare` must remain unchanged across releases. The same feed includes the highest database migration supported by the server, so remote hosts can check compatibility using Yamare’s release. The signed ZIP contains the stapled app. The DMG has its own staple. Hashes are calculated after stapling.
 
 The four CLI downloads use `t3-X.Y.Z-{darwin-arm64,linux-x64,linux-arm64}.tar.gz` and `t3-X.Y.Z-win32-x64.zip`. The protocol expects those names. Linux and Windows CLI archives are checksum-verified. This workflow publishes no Windows or Linux desktop installer. Their unsigned installers are available as short-lived CI artifacts.
 

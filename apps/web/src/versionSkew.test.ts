@@ -9,19 +9,21 @@ const MISMATCH_HINT =
 
 describe("versionSkew", () => {
   it("updates only the proven install and safely quotes its paths", () => {
-    expect(manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/node" })).toBe(
-      "npm install --global --prefix '/opt/node' t3@0.0.45",
+    expect(manualServerUpdateCommand("0.0.45")).toBeNull();
+    expect(
+      manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/node" }),
+    ).toBeNull();
+    expect(manualServerUpdateCommand("0.0.45", { kind: "npx" })).toBeNull();
+    const install = {
+      kind: "t3-launcher",
+      launcher: "/home/u/.yamare/bin/t3",
+      baseDir: "/home/u/.yamare",
+    } as const;
+    expect(manualServerUpdateCommand("0.0.45", { ...install, baseDir: "/home/u/.t3" })).toBeNull();
+    expect(manualServerUpdateCommand("0.0.45-preview.1", install)).toBeNull();
+    expect(manualServerUpdateCommand("0.0.45", install)).toBe(
+      "'/home/u/.yamare/bin/t3' update --base-dir '/home/u/.yamare' 0.0.45",
     );
-    expect(
-      manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/maria's node" }),
-    ).toBe("npm install --global --prefix '/opt/maria'\\''s node' t3@0.0.45");
-    expect(
-      manualServerUpdateCommand("0.0.45", {
-        kind: "t3-launcher",
-        launcher: "t3",
-        baseDir: "/home/u/.t3",
-      }),
-    ).toBe("'t3' update --base-dir '/home/u/.t3' 0.0.45");
     expect(
       manualServerUpdateCommand("0.0.45", {
         kind: "t3-launcher",

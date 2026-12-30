@@ -29,8 +29,18 @@ export async function makeMacRelease(version, from, dest) {
   }
   const archive = NodePath.join(dest, zip);
   const sha512 = await digest(archive, "sha512", "base64");
+  // Remote hosts check the same published version as the desktop. Preserve the migration
+  // watermark understood by the compatibility RPC for clients changing release tracks.
+  const migrations = NodeFS.readdirSync(
+    new URL("../apps/server/src/persistence/Migrations/", import.meta.url),
+  ).flatMap((name) => {
+    const number = /^(\d+)_\w+\.ts$/.exec(name)?.[1];
+    return number === undefined ? [] : [Number(number)];
+  });
+  if (!migrations.length) throw new Error("Missing server migration metadata");
   const metadata = {
     version,
+    t3code: { databaseMigration: Math.max(...migrations) },
     files: [{ url: zip, sha512, size: NodeFS.statSync(archive).size }],
     path: zip,
     sha512,

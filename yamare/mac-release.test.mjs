@@ -30,6 +30,8 @@ NodeTest.test("only publish complete, allowlisted macOS assets with final checks
   const metadata = JSON.parse(read(feed));
   NodeAssert.equal(metadata.version, "2.7.4");
   NodeAssert.equal(metadata.path, zip);
+  NodeAssert.ok(Number.isInteger(metadata.t3code.databaseMigration));
+  NodeAssert.ok(metadata.t3code.databaseMigration > 0);
   NodeAssert.equal(
     metadata.sha512,
     NodeCrypto.createHash("sha512").update(read(zip)).digest("base64"),

@@ -248,15 +248,9 @@ export const awaitHomeAvailable = Effect.fn("DesktopHomeOwner.awaitHomeAvailable
  * when the backend's home is not known here, as for a WSL distro without an absolute T3CODE_HOME.
  */
 export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
-  baseDir === null
-    ? m(
-        msg(
-          "Another T3 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server.",
-        ),
-      )
-    : m(
-        msg`Another T3 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try \`t3 update\`. If the older launcher cannot update, run \`t3 service uninstall\` and optionally reinstall with \`t3 service install\` from a current CLI. Use \`npx t3@latest\` if \`t3\` is missing or outdated, and pass \`${{ flag: `--base-dir "${baseDir}"` }}\` to each command. Then reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
-      );
+  m(
+    msg`Another Yamare server may be using this folder. Close it or pair with it. For a background service, check its status with the Yamare CLI using \`${{ flag: baseDir === null ? "--base-dir" : `--base-dir "${baseDir}"` }}\` and reopen Yamare.`,
+  );
 
 /** `baseDir` is the T3 home itself, not its `userdata` state directory. */
 export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: string): string => {

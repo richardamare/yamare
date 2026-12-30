@@ -152,7 +152,8 @@ describe("DesktopWslBackend", () => {
 
       yield* recordOwnershipFailure({});
       const refusal = yield* backend.lastPreflightError;
-      assert.include(Option.getOrThrow(refusal), "Another T3 Code server");
+      assert.include(Option.getOrThrow(refusal), "Another Yamare server");
+      assert.notInclude(Option.getOrThrow(refusal), "npx t3");
       yield* backend.reconcile;
       assert.equal(startCount, 1);
       assert.deepEqual(yield* backend.lastPreflightError, refusal);
