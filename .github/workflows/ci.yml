@@ -114,7 +114,9 @@ jobs:
           path: ${{ runner.temp }}
       - name: Package unsigned preview
         run: |
-          tar -xf "$RUNNER_TEMP/yamare.tar"
+          archive="$RUNNER_TEMP/yamare.tar"
+          if [[ "$RUNNER_OS" == Windows ]]; then archive="$(cygpath -u "$archive")"; fi
+          tar -xf "$archive"
           node scripts/update-release-package-versions.ts "$VERSION"
           vp run dist:desktop:artifact --platform "$PLATFORM" --arch "$ARCH" --target "$TARGET" --build-version "$VERSION" --skip-build
       - name: Launch the packaged app in a disposable profile
