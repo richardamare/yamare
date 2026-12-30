@@ -302,8 +302,8 @@ export const comparisonBase = Effect.fn("checkChanged.comparisonBase")(function*
 
 const CODE = /\.[cm]?[jt]sx?$/;
 const TEST = /\.(?:test|spec|story)\.[cm]?[jt]sx?$/;
-// CI runs the .github/scripts tests with `node --test`; vitest passes a failing node:test file.
-const NODE_TEST = /^\.github\/scripts\//;
+// Keep node:test suites separate from Vitest so their failures propagate.
+const NODE_TEST = /^(?:\.github\/scripts|yamare)\//;
 export const splitTests = (tests: Iterable<string>, platform: NodeJS.Platform) => {
   const paths =
     platform === "win32" ? Array.from(tests, (file) => file.replaceAll("\\", "/")) : tests;
